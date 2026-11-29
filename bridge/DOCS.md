@@ -23,6 +23,15 @@ The message is issued by the vendor for your device, so it is **not** in this re
 in pass-through mode while the vendor app runs its Wi-Fi setup, then paste the hex into `activation_sys_hex`.
 You can also send it once by publishing the hex to the topic `aroma/<mac>/activate`.
 
+## Schedule topics (v0.1.9+)
+The bridge reads the diffuser's weekly schedule when it connects and every 10 minutes, and keeps it current after each write.
+Days are numbered from **Monday** (0 = Mon ... 6 = Sun); the bridge translates the diffuser's own Sunday-first numbering on Wi-Fi.
+| Topic | Direction | Payload |
+|---|---|---|
+| `aroma/<mac>/schedule/day/<0-6>` | bridge publishes (retained) | the day's 5 slots, 45 bytes as 90 hex digits (per slot: start h, start m, end h, end m, flags, spray seconds BE16, pause seconds BE16) |
+| `aroma/<mac>/schedule/set` | you publish | `<day mask, 2 hex digits, bit 0 = Mon>:<90 hex digits>`; applies those slots to every day in the mask. Out-of-range values are refused. |
+| `aroma/<mac>/schedule/refresh` | you publish | anything; re-reads all 7 days |
+
 ## Access control (recommended)
 The Mosquitto add-on lets every logged-in user read and write every topic. To confine the bridge to its own topics, create a dedicated
 non-admin Home Assistant user, set the four `ha_mqtt_*` options to it, and add an ACL to Mosquitto (template: `acl/`). Read the warning in the

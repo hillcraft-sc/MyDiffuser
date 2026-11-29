@@ -48,4 +48,36 @@ final class WiFiIntegrationTests: XCTestCase {
         XCTAssertTrue(failed, "a wrong login should show as a failed connection")
         XCTAssertFalse(wifi.isOnline)
     }
+
+    /// Reads the week through the bridge, changes ONE slot on ONE day, checks the diffuser stored it and nothing else changed,
+    /// then restores it. Needs bridge 0.1.9+ and the explicit opt-in TEST_RUNNER_AROMA_WRITE_TEST=1 (it writes to the real diffuser).
+    func testScheduleChangeAndRestoreThroughTheBridge() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let host = env["AROMA_HOST"], let user = env["AROMA_USER"], let password = env["AROMA_PASSWORD"] else { throw XCTSkip("No broker details.") }
+        try XCTSkipUnless(env["AROMA_WRITE_TEST"] == "1", "Writes to the real diffuser; enable with TEST_RUNNER_AROMA_WRITE_TEST=1.")
+        let wifi = WiFiController()
+        defer { wifi.forgetSettings() }
+        wifi.save(host: host, port: "1883", username: user, password: password)
+
+        let arrived = await wait(25) { wifi.weekSchedule != nil }
+        XCTAssertTrue(arrived, "the week's schedule never arrived (is the bridge 0.1.9 or newer?)")
+        guard arrived, let before = wifi.weekSchedule else { return }
+
+        let dayIndex = 2                                                        // Wednesday
+        let mask = WeekSchedule.mask(forDay: dayIndex)
+        let original = before.days[dayIndex]
+        var changed = original
+        changed.slots[0].spraySeconds += original.slots[0].spraySeconds < 300 ? 1 : -1
+
+        wifi.saveSchedule(changed, dayMask: mask)
+        let saved = await wait(25) { wifi.scheduleSaveResult == .saved }
+        XCTAssertTrue(saved, "the change was not confirmed: \(String(describing: wifi.scheduleSaveResult))")
+        let after = wifi.weekSchedule
+        XCTAssertEqual(after?.days[dayIndex], changed)
+        for other in 0..<WeekSchedule.dayCount where other != dayIndex { XCTAssertEqual(after?.days[other], before.days[other], "day \(other) changed") }
+
+        wifi.saveSchedule(original, dayMask: mask)                              // put it back
+        let restored = await wait(25) { wifi.scheduleSaveResult == .saved && wifi.weekSchedule?.days[dayIndex] == original }
+        XCTAssertTrue(restored, "the original schedule was not restored")
+    }
 }

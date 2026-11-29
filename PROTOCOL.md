@@ -172,3 +172,14 @@ reply that was requested before the command (ignore plain read replies for ~1.5 
   even though it is already advertising again; retrying with pauses works.
 - The app must not send requests back-to-back: the schedule read is ~19 notifications, and asking for more while it streams made the link drop
   on a weak signal. The app now waits for each reply (or a timeout) before the next request.
+
+## Schedule over Wi-Fi, and the day-numbering difference (found 2026-11-29)
+- Wi-Fi/MQTT: `R 15` with data [day mask, 0x1F] returns [mask] + that day's 45 bytes (46 bytes); `W 15` with [mask] + 45 bytes writes it
+  (the device ACKs with a single 0x00 byte, then pushes `S 15` with the new [mask] + block). The block format is the same as over Bluetooth.
+- **The two sides number the days differently.** Bluetooth masks count from MONDAY (bit 0 = Mon ... bit 6 = Sun; the 7th block is Sunday).
+  The Wi-Fi mask counts from SUNDAY (bit 0 = Sun, bit 1 = Mon ... bit 6 = Sat). Evidence: the week read over Wi-Fi was the Bluetooth week rotated
+  by one day, and the Bluetooth write for "Sunday" (mask 0x40) moved the device's status block (S 09) immediately, on a Sunday.
+- The bridge translates, so everything it publishes (`aroma/<mac>/schedule/day/<n>`, n = 0 for Monday) and accepts (`schedule/set`, payload
+  `<Monday-first day mask, 2 hex digits>:<90 hex digits>`) is Monday-first, like Bluetooth and the iPhone app.
+- Lesson: a test that makes both sides share one assumption cannot find a wrong assumption. The simulated diffuser in the bridge test now uses the
+  Sunday-first numbering and the real values, and asserts the Monday-first result that Bluetooth showed.

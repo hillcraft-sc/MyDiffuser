@@ -75,7 +75,7 @@ class Device:
     def __init__(self, sock, cid):
         self.sock, self.cid, self.mac = sock, cid, cid[-12:].lower()
         self.lock = threading.Lock(); self.counter = 0; self.state = {}
-        self.last_rx = time.time(); self.silent = False; self.retries = 0
+        self.last_rx = time.time(); self.silent = False; self.retries = 0; self.schedule = {}
     def send(self, cmd, param, data=b''):
         with self.lock:
             self.counter = (self.counter + 1) & 0xFFFF
@@ -87,6 +87,14 @@ class Device:
             tb = f"q/1/d/{self.cid}/sys".encode()
             self.sock.sendall(bytes([0x30]) + varlen(2 + len(tb) + len(payload)) + struct.pack('>H', len(tb)) + tb + payload)
         log(f"{self.mac} -> activation message ({len(payload)} bytes)")
+    def read_schedule(self, days=range(7)):
+        """Ask for each day's schedule (Monday=0 ... Sunday=6), one at a time; the replies are published by on_bus."""
+        def run():
+            for d in days:
+                try: self.send('R', 0x15, bytes([1 << wifi_bit(d), 0x1F]))   # the diffuser's day bit, then 0x1F exactly as the vendor app sends it
+                except OSError: return
+                time.sleep(0.8)
+        threading.Thread(target=run, daemon=True).start()
     def refresh(self):
         for p in SWITCHES.values():
             log(f"{self.mac} -> read {p:02x}"); self.send('R', p)
@@ -105,8 +113,35 @@ def discovery(dev):
                "device": device, "icon": "mdi:air-filter" if name == 'diffuser' else "mdi:fan"}
         publish(f"{CFG['prefix']}/switch/aroma_{dev.mac}/{name}/config", json.dumps(cfg))
 
+# Day numbering: everything the bridge publishes and accepts counts days from MONDAY (0 = Mon ... 6 = Sun), like the Bluetooth protocol
+# and the iPhone app. The diffuser's Wi-Fi side counts from SUNDAY (bit 0 = Sun ... bit 6 = Sat), so the bridge translates.
+def wifi_bit(day): return (day + 1) % 7              # Monday-first day number -> the diffuser's Wi-Fi day bit
+def day_from_wifi_bit(bit): return (bit + 6) % 7      # the diffuser's Wi-Fi day bit -> Monday-first day number
+def wifi_mask_from_days(mask):                        # a Monday-first day mask (bit 0 = Mon) -> the diffuser's Wi-Fi mask (bit 0 = Sun)
+    return sum(1 << wifi_bit(d) for d in range(7) if mask & (1 << d))
+
+def valid_day_block(block):
+    """45 bytes = 5 slots x (start h, m, end h, m, flags, spray BE16, pause BE16); refuse values the diffuser could not sensibly hold."""
+    if len(block) != 45: return False
+    for i in range(5):
+        h1, m1, h2, m2, _flags, sp, pa = block[i*9], block[i*9+1], block[i*9+2], block[i*9+3], block[i*9+4], int.from_bytes(block[i*9+5:i*9+7], 'big'), int.from_bytes(block[i*9+7:i*9+9], 'big')
+        if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59 or not 1 <= sp <= 3600 or not 1 <= pa <= 65535: return False
+    return True
+
+def on_schedule(dev, data):
+    mask, block = data[0], bytes(data[1:])
+    days = []
+    for bit in range(7):
+        if mask & (1 << bit):
+            d = day_from_wifi_bit(bit); days.append(d)
+            dev.schedule[d] = block
+            publish(f"aroma/{dev.mac}/schedule/day/{d}", block.hex())
+    log(f"{dev.mac} schedule updated for days {days} (Mon=0)")
+
 def on_bus(dev, m):
     if m['to_server'] is False: return
+    if m['cmd'] in ('R', 'S') and m['param'] == 0x15 and len(m['data']) == 46:
+        on_schedule(dev, m['data']); return
     if m['cmd'] in ('R', 'S') and m['param'] in (0x10, 0x11) and m['data']:
         name = 'diffuser' if m['param'] == 0x10 else 'fan'
         val = 'ON' if m['data'][0] else 'OFF'
@@ -132,6 +167,7 @@ def handle_device(sock, addr):
                     try: dev.send_sys(bytes.fromhex(CFG['activation']))
                     except ValueError: log("ACTIVATION_SYS_HEX is not valid hex; ignored")
                 threading.Timer(2.0, dev.refresh).start()
+                threading.Timer(4.0, dev.read_schedule).start()
             elif t == 3 and dev:
                 q = (first >> 1) & 3; tl = struct.unpack('>H', body[:2])[0]; topic = body[2:2+tl].decode(errors='replace'); off = 2 + tl
                 pid = body[off:off+2] if q else b''; off += 2 if q else 0
@@ -156,7 +192,7 @@ def handle_device(sock, addr):
 
 # ---------- Home Assistant side ----------
 def on_connect(client, userdata, flags, rc, props=None):
-    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1)])
+    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1), ("aroma/+/schedule/refresh", 1)])
     client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
     for d in DEVICES.values(): discovery(d)
 
@@ -169,15 +205,35 @@ def on_message(client, userdata, msg):
             else: log(f"activate ignored: {parts[1]} is not connected")
         except ValueError: log("activate ignored: payload is not valid hex")
         return
+    if len(parts) == 4 and parts[2] == 'schedule' and parts[3] in ('set', 'refresh'):
+        handle_schedule_command(parts[1], parts[3], msg.payload); return
     try: _, mac, name, _ = msg.topic.split('/')
     except ValueError: return
     dev = DEVICES.get(mac); param = SWITCHES.get(name); val = msg.payload.decode().strip().upper()
     if not dev or param is None or val not in ('ON', 'OFF'): log(f"ignored {msg.topic} {msg.payload!r}"); return
     log(f"command {mac} {name} {val}"); dev.send('W', param, b'\x01' if val == 'ON' else b'\x00')
 
+def handle_schedule_command(mac, what, payload):
+    dev = DEVICES.get(mac)
+    if not dev: log(f"schedule {what} ignored: {mac} is not connected"); return
+    if what == 'refresh': log(f"{mac} schedule refresh requested"); dev.read_schedule(); return
+    try:                                           # payload: "<day mask, 2 hex digits>:<45 bytes as 90 hex digits>"
+        mask_text, block_text = payload.decode().strip().split(':')
+        mask, block = int(mask_text, 16), bytes.fromhex(block_text)
+    except (ValueError, UnicodeDecodeError): log("schedule set ignored: payload is not <mask>:<hex>"); return
+    if not 1 <= mask <= 0x7F or not valid_day_block(block): log("schedule set ignored: mask or slot values out of range"); return
+    days = [d for d in range(7) if mask & (1 << d)]
+    log(f"{mac} schedule write for days {days} (Mon=0)")
+    dev.send('W', 0x15, bytes([wifi_mask_from_days(mask)]) + block)
+    threading.Timer(2.0, dev.read_schedule, args=(days,)).start()      # read it back so what is published is what the diffuser holds
+
 def poller():
+    ticks = 0
     while True:
         time.sleep(POLL_SECONDS)
+        ticks += 1
+        if ticks % max(1, int(600 / POLL_SECONDS)) == 0:
+            for d in list(DEVICES.values()): d.read_schedule()
         for d in list(DEVICES.values()):
             try:
                 d.refresh()

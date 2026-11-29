@@ -52,3 +52,32 @@ final class MQTTTests: XCTestCase {
         XCTAssertEqual(AromaTopics.command(mac: "9c04", switchName: "fan"), "aroma/9c04/fan/set")
     }
 }
+
+final class ScheduleTopicTests: XCTestCase {
+    private let dayHex = "0900130011000a003c" + "0000000011000a0078" + "0000000010000a0078" + "0000000010000a0078" + "0000000010000a0078"
+
+    func testParsesADayPublishedByTheBridge() throws {
+        let message = AromaTopics.parse(topic: "aroma/9c04/schedule/day/1", payload: Data(dayHex.utf8))
+        guard case let .scheduleDay(mac, day, schedule)? = message else { return XCTFail("not parsed as a schedule day") }
+        XCTAssertEqual(mac, "9c04")
+        XCTAssertEqual(day, 1)                                              // Tuesday
+        XCTAssertEqual(schedule.slots[0].spraySeconds, 10)
+        XCTAssertEqual(schedule.slots[0].pauseSeconds, 60)
+    }
+
+    func testRejectsBadScheduleMessages() {
+        XCTAssertNil(AromaTopics.parse(topic: "aroma/9c04/schedule/day/7", payload: Data(dayHex.utf8)))                      // there is no 8th day
+        XCTAssertNil(AromaTopics.parse(topic: "aroma/9c04/schedule/day/0", payload: Data("zz".utf8)))                       // not hex
+        XCTAssertNil(AromaTopics.parse(topic: "aroma/9c04/schedule/day/0", payload: Data(dayHex.dropLast(2).utf8)))         // too short
+    }
+
+    func testSetPayloadMatchesWhatTheBridgeExpects() throws {
+        let bytes = stride(from: 0, to: dayHex.count, by: 2).map { UInt8(dayHex[dayHex.index(dayHex.startIndex, offsetBy: $0)...dayHex.index(dayHex.startIndex, offsetBy: $0 + 1)], radix: 16)! }
+        let day = try XCTUnwrap(DaySchedule(bytes: bytes))
+        XCTAssertEqual(AromaTopics.scheduleSetPayload(dayMask: 0x02, day: day), "02:" + dayHex)
+        XCTAssertEqual(AromaTopics.scheduleSetPayload(dayMask: 0x7F, day: day), "7f:" + dayHex)
+        XCTAssertEqual(AromaTopics.scheduleSet(mac: "9c04"), "aroma/9c04/schedule/set")
+        XCTAssertEqual(AromaTopics.scheduleRefresh(mac: "9c04"), "aroma/9c04/schedule/refresh")
+        XCTAssertTrue(AromaTopics.subscriptions.contains("aroma/+/schedule/day/+"))
+    }
+}

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Edit a day's five time slots: when each runs, and how long it sprays and pauses. Saving reads the schedule back to confirm.
 struct ScheduleView: View {
-    let controller: DiffuserController
+    let source: any ScheduleSource
     @State private var selectedDay = Calendar.current.component(.weekday, from: Date()) == 1 ? 6 : Calendar.current.component(.weekday, from: Date()) - 2
     @State private var draft: DaySchedule?
     @State private var dirty = false
@@ -22,15 +22,15 @@ struct ScheduleView: View {
                 ForEach(draft.slots.indices, id: \.self) { index in slotSection(index, slot: draft.slots[index]) }
                 saveSection
             } else {
-                Section { HStack { ProgressView(); Text("Reading the schedule…").foregroundStyle(.secondary) } }
+                Section { HStack { ProgressView(); Text(source.waitingHint).foregroundStyle(.secondary) } }
             }
         }
         .navigationTitle("Schedule")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { loadDraft(); controller.clearSaveResult(); controller.requestSchedule() }
+        .onAppear { loadDraft(); source.clearSaveResult(); source.requestSchedule() }
         .onChange(of: selectedDay) { loadDraft() }
-        .onChange(of: controller.status.schedule) { if !dirty { loadDraft() } }
-        .onChange(of: controller.saveResult) { if controller.saveResult == .saved { loadDraft() } }
+        .onChange(of: source.weekSchedule) { if !dirty { loadDraft() } }
+        .onChange(of: source.scheduleSaveResult) { if source.scheduleSaveResult == .saved { loadDraft() } }
     }
 
     // MARK: Pieces
@@ -50,7 +50,7 @@ struct ScheduleView: View {
             Button("Save for \(WeekSchedule.dayNames[selectedDay])") { save(mask: WeekSchedule.mask(forDay: selectedDay)) }
             Button("Save these slots for all days") { save(mask: WeekSchedule.allDaysMask) }
             Button("Discard changes", role: .destructive) { loadDraft() }.disabled(!dirty)
-            switch controller.saveResult {
+            switch source.scheduleSaveResult {
             case .saving: HStack { ProgressView(); Text("Saving…") }
             case .saved: Label("Saved. The diffuser confirmed it.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -64,19 +64,19 @@ struct ScheduleView: View {
     // MARK: Draft handling
 
     private func loadDraft() {
-        guard let week = controller.status.schedule else { draft = nil; return }
+        guard let week = source.weekSchedule else { draft = nil; return }
         draft = week.days[selectedDay]; dirty = false
     }
 
     private func save(mask: UInt8) {
         guard let draft else { return }
-        controller.saveSchedule(draft, dayMask: mask)
+        source.saveSchedule(draft, dayMask: mask)
         dirty = false
     }
 
     private func binding<T>(_ index: Int, _ keyPath: WritableKeyPath<ScheduleSlot, T>) -> Binding<T> {
         Binding(get: { draft![keyPath: \DaySchedule.slots[index]]  [keyPath: keyPath] },
-                set: { draft![keyPath: \DaySchedule.slots[index]][keyPath: keyPath] = $0; dirty = true; controller.clearSaveResult() })
+                set: { draft![keyPath: \DaySchedule.slots[index]][keyPath: keyPath] = $0; dirty = true; source.clearSaveResult() })
     }
 
     private func timeBinding(_ index: Int, hour: WritableKeyPath<ScheduleSlot, Int>, minute: WritableKeyPath<ScheduleSlot, Int>) -> Binding<Date> {
@@ -89,7 +89,7 @@ struct ScheduleView: View {
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
                 draft![keyPath: \DaySchedule.slots[index]][keyPath: hour] = parts.hour ?? 0
                 draft![keyPath: \DaySchedule.slots[index]][keyPath: minute] = parts.minute ?? 0
-                dirty = true; controller.clearSaveResult()
+                dirty = true; source.clearSaveResult()
             })
     }
 }

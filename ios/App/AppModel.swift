@@ -70,6 +70,8 @@ final class AppModel {
     func setDiffuser(_ on: Bool) { route == .wifi ? wifi.setDiffuser(on) : ble.setDiffuser(on) }
     func setFan(_ on: Bool) { route == .wifi ? wifi.setFan(on) : ble.setFan(on) }
 
+    var scheduleSource: any ScheduleSource { route == .wifi ? wifi : ble }
+
     var isReachable: Bool {
         switch route {
         case .wifi: wifi.isOnline

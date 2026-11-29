@@ -20,10 +20,14 @@ final class WiFiController {
 
     private(set) var connection: Connection = .notConfigured
     private(set) var devices: [String: DeviceState] = [:]
+    private(set) var schedules: [String: [Int: DaySchedule]] = [:]     // per diffuser, per day (0 = Monday)
+    private(set) var saveResult: ScheduleSaveResult?
     private(set) var tick = 0                                    // bumped when a temporary override expires, to refresh the screen
     var selectedMAC: String? { didSet { UserDefaults.standard.set(selectedMAC, forKey: Keys.mac) } }
 
     @ObservationIgnored private var client: MQTTClient?
+    @ObservationIgnored private var pendingSave: (mask: UInt8, day: DaySchedule, token: Int)?
+    @ObservationIgnored private var saveToken = 0
     @ObservationIgnored private var overrides: [String: (value: Bool, until: Date)] = [:]
 
     private enum Keys {
@@ -57,7 +61,7 @@ final class WiFiController {
         let d = UserDefaults.standard
         [Keys.host, Keys.port, Keys.user, Keys.mac].forEach { d.removeObject(forKey: $0) }
         KeychainStore.delete(Keys.password)
-        devices = [:]; selectedMAC = nil; connection = .notConfigured
+        devices = [:]; schedules = [:]; selectedMAC = nil; connection = .notConfigured
     }
 
     // MARK: Connecting
@@ -77,7 +81,7 @@ final class WiFiController {
 
     func restart() {
         client?.disconnect(); client = nil
-        devices = [:]
+        devices = [:]; schedules = [:]
         start()
     }
 
@@ -102,6 +106,9 @@ final class WiFiController {
         case .availability(let mac, let online): devices[mac, default: DeviceState()].online = online
         case .diffuser(let mac, let on): devices[mac, default: DeviceState()].diffuserOn = on; settle("diffuser", mac: mac, value: on)
         case .fan(let mac, let on): devices[mac, default: DeviceState()].fanOn = on; settle("fan", mac: mac, value: on)
+        case .scheduleDay(let mac, let day, let schedule):
+            schedules[mac, default: [:]][day] = schedule
+            if mac == selectedMAC { checkPendingSave() }
         }
         if selectedMAC == nil, devices.count == 1 { selectedMAC = devices.keys.first }
     }
@@ -145,5 +152,52 @@ final class WiFiController {
             try? await Task.sleep(for: .seconds(5.2))
             self.tick += 1
         }
+    }
+}
+
+// MARK: - Schedule over Wi-Fi (through the bridge)
+
+extension WiFiController: ScheduleSource {
+    var weekSchedule: WeekSchedule? {
+        guard let mac = selectedMAC, let days = schedules[mac], days.count == WeekSchedule.dayCount else { return nil }
+        return WeekSchedule(days: (0..<WeekSchedule.dayCount).map { days[$0]! })
+    }
+    var scheduleSaveResult: ScheduleSaveResult? { saveResult }
+    var waitingHint: String { "Waiting for the schedule from the bridge. This needs bridge version 0.1.9 or newer." }
+
+    func requestSchedule() {
+        guard let mac = selectedMAC else { return }
+        client?.publish(AromaTopics.scheduleRefresh(mac: mac), "1")
+    }
+
+    func clearSaveResult() { saveResult = nil }
+
+    /// Sends the change to the bridge and waits for the bridge to publish the schedule it read back from the diffuser.
+    func saveSchedule(_ day: DaySchedule, dayMask: UInt8) {
+        guard connection == .connected, let mac = selectedMAC else { saveResult = .failed("Not connected to the broker."); return }
+        saveToken += 1
+        let token = saveToken
+        pendingSave = (dayMask, day, token)
+        saveResult = .saving
+        if schedulesMatch(day, dayMask) { saveResult = .saved; pendingSave = nil; return }      // nothing to change
+        client?.publish(AromaTopics.scheduleSet(mac: mac), AromaTopics.scheduleSetPayload(dayMask: dayMask, day: day))
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(15))
+            if let pending = self.pendingSave, pending.token == token {
+                self.saveResult = .failed("The diffuser did not confirm the change. Check the bridge is running, then look at the schedule again.")
+                self.pendingSave = nil
+            }
+        }
+    }
+
+    private func schedulesMatch(_ day: DaySchedule, _ mask: UInt8) -> Bool {
+        guard let mac = selectedMAC, let days = schedules[mac] else { return false }
+        return (0..<WeekSchedule.dayCount).allSatisfy { mask & WeekSchedule.mask(forDay: $0) == 0 || days[$0] == day }
+    }
+
+    private func checkPendingSave() {
+        guard let pending = pendingSave, schedulesMatch(pending.day, pending.mask) else { return }
+        saveResult = .saved
+        pendingSave = nil
     }
 }

@@ -36,6 +36,7 @@ setbuf(stdout, nil)
                 } else if step == 2 { finish(true, "fan went OFF and back ON through the app's MQTT client") }
             }
         case .diffuser(_, let on): print("diffuser state:", on ? "ON" : "OFF")
+        case .scheduleDay: break
         }
     }
     client.subscribe(AromaTopics.subscriptions)

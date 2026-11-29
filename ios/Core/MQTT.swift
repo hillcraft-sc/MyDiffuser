@@ -108,13 +108,21 @@ enum MQTT {
 
 /// The topics the Home Assistant bridge uses (see bridge/aroma_bridge.py).
 enum AromaTopics {
-    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state"]
+    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state", "aroma/+/schedule/day/+"]
     static func command(mac: String, switchName: String) -> String { "aroma/\(mac)/\(switchName)/set" }
+    static func scheduleSet(mac: String) -> String { "aroma/\(mac)/schedule/set" }
+    static func scheduleRefresh(mac: String) -> String { "aroma/\(mac)/schedule/refresh" }
+
+    /// "<day mask as 2 hex digits>:<the day's 45 bytes as 90 hex digits>", the form the bridge expects.
+    static func scheduleSetPayload(dayMask: UInt8, day: DaySchedule) -> String {
+        String(format: "%02x:", dayMask) + day.bytes.map { String(format: "%02x", $0) }.joined()
+    }
 
     enum Message: Equatable {
         case availability(mac: String, online: Bool)
         case diffuser(mac: String, on: Bool)
         case fan(mac: String, on: Bool)
+        case scheduleDay(mac: String, day: Int, schedule: DaySchedule)
     }
 
     /// Turns "aroma/<mac>/fan/state" + "ON" into a typed message; anything else is ignored.
@@ -123,11 +131,27 @@ enum AromaTopics {
         let text = String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard parts.count >= 3, parts[0] == "aroma", parts[1] != "bridge" else { return nil }
         let mac = parts[1]
+        if parts.count == 5, parts[2] == "schedule", parts[3] == "day", let day = Int(parts[4]), (0..<WeekSchedule.dayCount).contains(day) {
+            guard let bytes = bytes(fromHex: text), let schedule = DaySchedule(bytes: bytes) else { return nil }
+            return .scheduleDay(mac: mac, day: day, schedule: schedule)
+        }
         switch (parts.count, parts[2]) {
         case (3, "availability"): return .availability(mac: mac, online: text == "online")
         case (4, "diffuser") where parts[3] == "state": return text == "ON" || text == "OFF" ? .diffuser(mac: mac, on: text == "ON") : nil
         case (4, "fan") where parts[3] == "state": return text == "ON" || text == "OFF" ? .fan(mac: mac, on: text == "ON") : nil
         default: return nil
         }
+    }
+
+    private static func bytes(fromHex text: String) -> [UInt8]? {
+        guard text.count % 2 == 0 else { return nil }
+        var result: [UInt8] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            guard let byte = UInt8(text[index..<next], radix: 16) else { return nil }
+            result.append(byte); index = next
+        }
+        return result
     }
 }

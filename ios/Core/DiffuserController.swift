@@ -27,11 +27,7 @@ final class DiffuserController: NSObject {
     private(set) var signal: Int?
     private(set) var notice: String?
 
-    enum SaveResult: Equatable {
-        case saving
-        case saved
-        case failed(String)
-    }
+    typealias SaveResult = ScheduleSaveResult
     private(set) var saveResult: SaveResult?
 
     @ObservationIgnored private var central: CBCentralManager!
@@ -357,4 +353,12 @@ extension DiffuserController: CBPeripheralDelegate {
         let strength = RSSI.intValue
         MainActor.assumeIsolated { signal = strength }
     }
+}
+
+// MARK: - Schedule source (Bluetooth)
+
+extension DiffuserController: ScheduleSource {
+    var weekSchedule: WeekSchedule? { status.schedule }
+    var scheduleSaveResult: ScheduleSaveResult? { saveResult }
+    var waitingHint: String { "Reading the schedule from the diffuser…" }
 }

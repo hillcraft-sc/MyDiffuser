@@ -101,16 +101,15 @@ struct ContentView: View {
                 Section("Cycle") {
                     row("Spray time", seconds: model.ble.status.workSeconds)
                     row("Pause time", seconds: model.ble.status.pauseSeconds)
-                    NavigationLink("Edit schedule") { ScheduleView(controller: model.ble) }
+                    NavigationLink("Edit schedule") { ScheduleView(source: model.ble) }
                 }
                 Section {
                     Button("Refresh", action: model.ble.refresh)
                     Button("Disconnect", role: .destructive, action: model.ble.disconnect)
                 }
             } else {
-                Section {
-                    Text("The schedule and the spray and pause times are edited over Bluetooth.").font(.footnote).foregroundStyle(.secondary)
-                    Button("Use Bluetooth for this") { model.mode = .bluetooth }
+                Section("Schedule") {
+                    NavigationLink("Edit schedule") { ScheduleView(source: model.wifi) }
                 }
             }
         }
