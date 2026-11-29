@@ -1,38 +1,59 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var controller = DiffuserController()
+    @State private var model = AppModel()
 
     var body: some View {
         NavigationStack {
             List {
-                statusSection
-                switch controller.connection {
-                case .connected: controlsSection
-                case .bluetoothUnavailable: EmptyView()
-                default: devicesSection
-                }
+                routeSection
+                if model.route == .bluetooth, case .bluetoothUnavailable = model.ble.connection { EmptyView() }
+                else if model.isReachable { controlsSection }
+                else if model.route == .bluetooth { devicesSection }
             }
             .navigationTitle("Diffuser")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Image(systemName: "gearshape") } } }
         }
     }
 
-    // MARK: Sections
+    // MARK: Connection
 
-    private var statusSection: some View {
+    private var routeSection: some View {
         Section {
-            switch controller.connection {
-            case .bluetoothUnavailable(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-            case .idle, .scanning:
-                Label("Looking for your diffuser…", systemImage: "dot.radiowaves.left.and.right")
-            case .connecting(let name):
-                Label("Connecting to \(name)…", systemImage: "arrow.triangle.2.circlepath")
-            case .connected(let name):
-                Label("Connected to \(name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                if let signal = controller.signal { signalRow(signal) }
+            Picker("Connect using", selection: Binding(get: { model.mode }, set: { model.mode = $0 })) {
+                ForEach(AppModel.Mode.allCases) { Text($0.title).tag($0) }
             }
-            if let notice = controller.notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+            .pickerStyle(.segmented)
+            routeStatus
+            if let notice = model.ble.notice, model.route == .bluetooth { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+        } footer: {
+            if model.mode == .automatic { Text("Auto uses Wi-Fi when it works and falls back to Bluetooth.") }
+        }
+    }
+
+    @ViewBuilder private var routeStatus: some View {
+        switch model.route {
+        case .wifi:
+            switch model.wifi.connection {
+            case .notConfigured: NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
+            case .connecting: Label("Connecting over Wi-Fi…", systemImage: "arrow.triangle.2.circlepath")
+            case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case .connected:
+                if model.wifi.isOnline { Label("Connected over Wi-Fi", systemImage: "wifi").foregroundStyle(.green) }
+                else { Label(model.wifi.hasDevice ? "The diffuser is offline on Wi-Fi" : "Waiting for the diffuser…", systemImage: "wifi.exclamationmark").foregroundStyle(.orange) }
+            }
+        case .bluetooth:
+            switch model.ble.connection {
+            case .bluetoothUnavailable(let message): Label(message, systemImage: "exclamationmark.triangle")
+            case .idle, .scanning: Label("Looking for your diffuser over Bluetooth…", systemImage: "dot.radiowaves.left.and.right")
+            case .connecting(let name): Label("Connecting to \(name)…", systemImage: "arrow.triangle.2.circlepath")
+            case .connected(let name):
+                Label("Connected to \(name) over Bluetooth", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                if let signal = model.ble.signal { signalRow(signal) }
+            }
+            if model.mode == .automatic && !model.wifi.isConfigured {
+                NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
+            }
         }
     }
 
@@ -50,41 +71,52 @@ struct ContentView: View {
         }
     }
 
+    // MARK: Bluetooth device list
+
     private var devicesSection: some View {
         Section("Diffusers nearby") {
-            if controller.found.isEmpty {
+            if model.ble.found.isEmpty {
                 Text("None found yet. Stand near the diffuser and make sure no other app is connected to it.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            ForEach(controller.found) { device in
-                Button { controller.connect(to: device.id) } label: {
+            ForEach(model.ble.found) { device in
+                Button { model.ble.connect(to: device.id) } label: {
                     HStack { Text(device.name); Spacer(); Text("\(device.rssi) dBm").foregroundStyle(.secondary) }
                 }
             }
         }
     }
 
+    // MARK: Controls
+
     private var controlsSection: some View {
         Group {
             Section("Controls") {
-                switchRow("Diffuser", systemImage: "drop.fill", known: controller.status.diffuserOn != nil,
-                          isOn: Binding(get: { controller.status.diffuserOn ?? false }, set: { controller.setDiffuser($0) }))
-                switchRow("Fan", systemImage: "fan.fill", known: controller.status.fanOn != nil,
-                          isOn: Binding(get: { controller.status.fanOn ?? false }, set: { controller.setFan($0) }))
+                switchRow("Diffuser", systemImage: "drop.fill", known: model.status.diffuserOn != nil,
+                          isOn: Binding(get: { model.status.diffuserOn ?? false }, set: { model.setDiffuser($0) }))
+                switchRow("Fan", systemImage: "fan.fill", known: model.status.fanOn != nil,
+                          isOn: Binding(get: { model.status.fanOn ?? false }, set: { model.setFan($0) }))
             }
-            Section("Cycle") {
-                row("Spray time", seconds: controller.status.workSeconds)
-                row("Pause time", seconds: controller.status.pauseSeconds)
-                NavigationLink("Edit schedule") { ScheduleView(controller: controller) }
-            }
-            Section {
-                Button("Refresh", action: controller.refresh)
-                Button("Disconnect", role: .destructive, action: controller.disconnect)
+            if model.route == .bluetooth {
+                Section("Cycle") {
+                    row("Spray time", seconds: model.ble.status.workSeconds)
+                    row("Pause time", seconds: model.ble.status.pauseSeconds)
+                    NavigationLink("Edit schedule") { ScheduleView(controller: model.ble) }
+                }
+                Section {
+                    Button("Refresh", action: model.ble.refresh)
+                    Button("Disconnect", role: .destructive, action: model.ble.disconnect)
+                }
+            } else {
+                Section {
+                    Text("The schedule and the spray and pause times are edited over Bluetooth.").font(.footnote).foregroundStyle(.secondary)
+                    Button("Use Bluetooth for this") { model.mode = .bluetooth }
+                }
             }
         }
     }
 
-    /// The binding reads the live value from the controller. (A binding that returns a value captured when the
+    /// The binding reads the live value from the model. (A binding that returns a value captured when the
     /// screen was drawn makes the switch snap back to the old position for a moment after each tap.)
     private func switchRow(_ title: String, systemImage: String, known: Bool, isOn: Binding<Bool>) -> some View {
         HStack {

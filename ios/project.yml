@@ -18,6 +18,7 @@ targets:
         CFBundleDisplayName: Diffuser
         UILaunchScreen: {}
         NSBluetoothAlwaysUsageDescription: Connects to your scent diffuser over Bluetooth to turn it on and off.
+        NSLocalNetworkUsageDescription: Connects to the MQTT broker on your home network to control the diffuser over Wi-Fi.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
   AromaCloneTests:

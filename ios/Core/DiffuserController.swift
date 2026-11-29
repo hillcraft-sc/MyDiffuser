@@ -45,6 +45,7 @@ final class DiffuserController: NSObject {
     @ObservationIgnored private var awaitingToken = 0
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var userDisconnected = false
+    @ObservationIgnored private var enabled = false              // Bluetooth is only used when the app asks for it
     @ObservationIgnored private var pendingSave: (mask: UInt8, day: DaySchedule, verifying: Bool, attempts: Int)?
     @ObservationIgnored private var holdOff: [UInt8: Date] = [:]     // ignore stale read replies right after a command
 
@@ -61,8 +62,26 @@ final class DiffuserController: NSObject {
 
     // MARK: Actions
 
-    func startScan() {
+    /// Start using Bluetooth: reconnect to the remembered diffuser, or look for one.
+    func activate() {
+        enabled = true
+        userDisconnected = false
         guard central.state == .poweredOn else { return }
+        reconnectToLastDevice()
+        if active == nil { startScan() }
+    }
+
+    /// Stop using Bluetooth (disconnect, but remember the diffuser) so the diffuser's single Bluetooth connection is free.
+    func deactivate() {
+        enabled = false
+        central.stopScan()
+        if let active { userDisconnected = true; central.cancelPeripheralConnection(active) }
+        found = []
+        reset(to: .idle)
+    }
+
+    func startScan() {
+        guard enabled, central.state == .poweredOn else { return }
         found = []
         if case .connected = connection {} else { connection = .scanning }
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
@@ -224,8 +243,7 @@ extension DiffuserController: CBCentralManagerDelegate {
             switch state {
             case .poweredOn:
                 if case .bluetoothUnavailable = connection { connection = .idle }
-                reconnectToLastDevice()
-                if active == nil { startScan() }
+                if enabled { reconnectToLastDevice(); if active == nil { startScan() } }
             case .unauthorized:
                 connection = .bluetoothUnavailable("Bluetooth access is off for this app. Turn it on in Settings.")
             case .poweredOff:

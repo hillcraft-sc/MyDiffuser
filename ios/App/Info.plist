@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Connects to your scent diffuser over Bluetooth to turn it on and off.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to the MQTT broker on your home network to control the diffuser over Wi-Fi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
