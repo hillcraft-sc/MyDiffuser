@@ -27,6 +27,13 @@ final class DiffuserController: NSObject {
     private(set) var signal: Int?
     private(set) var notice: String?
 
+    enum SaveResult: Equatable {
+        case saving
+        case saved
+        case failed(String)
+    }
+    private(set) var saveResult: SaveResult?
+
     @ObservationIgnored private var central: CBCentralManager!
     @ObservationIgnored private var known: [UUID: CBPeripheral] = [:]
     @ObservationIgnored private var active: CBPeripheral?
@@ -34,8 +41,11 @@ final class DiffuserController: NSObject {
     @ObservationIgnored private var assembler = AromaFrameAssembler()
     @ObservationIgnored private var outbox: [AromaFrame] = []
     @ObservationIgnored private var writing = false
+    @ObservationIgnored private var awaiting: (command: UInt8, parameter: UInt8)?      // the reply we are waiting for before sending more
+    @ObservationIgnored private var awaitingToken = 0
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var userDisconnected = false
+    @ObservationIgnored private var pendingSave: (mask: UInt8, day: DaySchedule, verifying: Bool, attempts: Int)?
     @ObservationIgnored private var holdOff: [UInt8: Date] = [:]     // ignore stale read replies right after a command
 
     nonisolated(unsafe) private static let service = CBUUID(string: "FFF0")
@@ -90,6 +100,47 @@ final class DiffuserController: NSObject {
         confirmLater(.fan)
     }
 
+    func requestSchedule() {
+        send(.read(.schedule))
+    }
+
+    /// Writes `day` to every day in `dayMask`, then reads the schedule back to confirm the diffuser stored it.
+    func saveSchedule(_ day: DaySchedule, dayMask: UInt8) {
+        guard case .connected = connection else { saveResult = .failed("Not connected to the diffuser."); return }
+        saveResult = .saving
+        pendingSave = (dayMask, day, false, 0)
+        send(.writeSchedule(dayMask: dayMask, day: day))
+        verifySaveLater()
+    }
+
+    func clearSaveResult() { saveResult = nil }
+
+    private func verifySaveLater() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard self.pendingSave != nil else { return }
+            self.pendingSave?.verifying = true
+            self.send(.read(.schedule))
+        }
+    }
+
+    /// Called when a schedule read arrives while a save is being verified.
+    private func checkSave(against week: WeekSchedule) {
+        guard let pending = pendingSave, pending.verifying else { return }
+        let stored = (0..<WeekSchedule.dayCount).allSatisfy { index in
+            pending.mask & WeekSchedule.mask(forDay: index) == 0 || week.days[index] == pending.day
+        }
+        if stored {
+            saveResult = .saved; pendingSave = nil
+        } else if pending.attempts < 1 {            // one more look, in case this reply was requested before the write landed
+            pendingSave?.attempts += 1; pendingSave?.verifying = false
+            verifySaveLater()
+        } else {
+            saveResult = .failed("The diffuser reports different values than were sent. Check the schedule and try again.")
+            pendingSave = nil
+        }
+    }
+
     func refresh() {
         send(.read(.fan))
         send(.read(.diffuser))
@@ -103,10 +154,30 @@ final class DiffuserController: NSObject {
         pump()
     }
 
+    /// One request at a time: the next one is sent only after the diffuser has answered the last (or a timeout passes).
+    /// Sending while it is still streaming a long reply (the schedule is ~19 messages) can make a weak link drop.
     private func pump() {
-        guard !writing, let peripheral = active, let characteristic = writeCharacteristic, !outbox.isEmpty else { return }
+        guard !writing, awaiting == nil, let peripheral = active, let characteristic = writeCharacteristic, !outbox.isEmpty else { return }
         writing = true
-        peripheral.writeValue(outbox.removeFirst().encoded(), for: characteristic, type: .withResponse)
+        let frame = outbox.removeFirst()
+        awaiting = (frame.command, frame.parameter)
+        awaitingToken += 1
+        let token = awaitingToken
+        let timeout: Double = frame.parameter == AromaFrame.Parameter.schedule.rawValue ? 5 : 2
+        peripheral.writeValue(frame.encoded(), for: characteristic, type: .withResponse)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(timeout))
+            if self.awaitingToken == token, self.awaiting != nil { self.awaiting = nil; self.pump() }
+        }
+    }
+
+    private func replyArrived(_ frame: AromaFrame) {
+        guard let waiting = awaiting, frame.command == waiting.command, frame.parameter == waiting.parameter else { return }
+        awaiting = nil
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            self.pump()
+        }
     }
 
     /// Ask the diffuser what it now believes, so the switch shows the truth even if the command was refused.
@@ -120,8 +191,8 @@ final class DiffuserController: NSObject {
     private func reset(to connection: Connection) {
         refreshTask?.cancel(); refreshTask = nil
         active = nil; writeCharacteristic = nil
-        outbox = []; writing = false; assembler = AromaFrameAssembler()
-        status = DiffuserStatus(); signal = nil
+        outbox = []; writing = false; awaiting = nil; assembler = AromaFrameAssembler()
+        status = DiffuserStatus(); signal = nil; pendingSave = nil
         self.connection = connection
     }
 
@@ -195,7 +266,7 @@ extension DiffuserController: CBCentralManagerDelegate {
             let wasUser = userDisconnected
             reset(to: .idle)
             if !wasUser {
-                notice = "Connection lost. Reconnecting…"
+                notice = "Connection lost (\(error?.localizedDescription ?? "no reason given")). Reconnecting…"
                 active = peripheral; peripheral.delegate = self
                 connection = .connecting(peripheral.name ?? "Diffuser")
                 central.connect(peripheral)            // stays pending until the diffuser is back in range
@@ -255,6 +326,11 @@ extension DiffuserController: CBPeripheralDelegate {
                 // arrives just after a command may have been requested before it, so it is ignored for a moment.
                 if frame.command == AromaFrame.Command.read.rawValue, let until = holdOff[frame.parameter], Date() < until { continue }
                 status.apply(frame)
+                replyArrived(frame)
+                if frame.parameter == 0x16, frame.data == Array("NACK".utf8), pendingSave != nil {
+                    saveResult = .failed("The diffuser refused the schedule."); pendingSave = nil
+                }
+                if frame.parameter == AromaFrame.Parameter.schedule.rawValue, let week = status.schedule { checkSave(against: week) }
             }
         }
     }

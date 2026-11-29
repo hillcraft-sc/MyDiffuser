@@ -155,3 +155,20 @@ Handshake / the "hang up" mystery:
 Write -> ACK after ~130 ms -> status push (S 03 / S 08) carrying the NEW value ~30 ms later. Every read after that returns the new value.
 The device never reports a stale value after a write, so a UI that shows a brief flicker is reacting to its own cached copy or to a read
 reply that was requested before the command (ignore plain read replies for ~1.5 s after a write; always trust the S push).
+
+## Schedule over Bluetooth (verified on the device, 2026-11-29)
+- `R 15` (no data) returns ALL SEVEN days at once: 7 x 45 bytes. Extra data on the read is ignored.
+- One day = 5 slots x 9 bytes: start hour, start minute, end hour, end minute, flags, spray seconds (BE16), pause seconds (BE16).
+  Flags: 0x11 = enabled, 0x10 = disabled (bit 0 = enabled; the other bits are kept as read).
+- `W 16` with data = [day mask] + 45 bytes (one day) writes that day's slots to every day in the mask; the device answers ACK and pushes S 09.
+  NOTE the write parameter is 0x16 while the read is 0x15 (Wi-Fi uses 0x15 for both).
+- Day mask: Sunday = 0x40 and is the 7th block (verified by changing Sunday's slot 1 spray 10 -> 12 s and back: only block 7 changed).
+  Tuesday = 0x02 = block 2 (verified the same way: saving Tuesday only changed block 2). Monday, Wednesday..Saturday follow the pattern
+  (bits 0x01..0x20 in order, Monday first); 0x7F = all days.
+- The S 09 status block reports the spray/pause of the slot currently in effect (it showed 12 s right after the test write).
+
+## Bluetooth connection notes (2026-11-29)
+- The diffuser takes ONE Bluetooth connection at a time. After a client disconnects it can take a minute or more before a new client can connect,
+  even though it is already advertising again; retrying with pauses works.
+- The app must not send requests back-to-back: the schedule read is ~19 notifications, and asking for more while it streams made the link drop
+  on a weak signal. The app now waits for each reply (or a timeout) before the next request.

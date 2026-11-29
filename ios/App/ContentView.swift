@@ -75,7 +75,7 @@ struct ContentView: View {
             Section("Cycle") {
                 row("Spray time", seconds: controller.status.workSeconds)
                 row("Pause time", seconds: controller.status.pauseSeconds)
-                Text("Editing the schedule is not available yet.").font(.footnote).foregroundStyle(.secondary)
+                NavigationLink("Edit schedule") { ScheduleView(controller: controller) }
             }
             Section {
                 Button("Refresh", action: controller.refresh)

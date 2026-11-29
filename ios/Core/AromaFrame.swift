@@ -5,7 +5,7 @@ import Foundation
 /// The checksum is the XOR of every byte from the command through the last data byte.
 struct AromaFrame: Equatable, Sendable {
     enum Command: UInt8, Sendable { case read = 0x52, status = 0x53, write = 0x57 }
-    enum Parameter: UInt8, Sendable { case fan = 0x03, diffuser = 0x08, status = 0x09 }
+    enum Parameter: UInt8, Sendable { case fan = 0x03, diffuser = 0x08, status = 0x09, schedule = 0x15 }
 
     static let header: [UInt8] = [0xA5, 0xAA, 0xAC]
     static let trailer: [UInt8] = [0xC5, 0xCC, 0xCA]
@@ -31,6 +31,12 @@ struct AromaFrame: Equatable, Sendable {
     static func setDiffuser(_ on: Bool) -> AromaFrame { AromaFrame(.write, .diffuser, data: [on ? 0x01 : 0x00]) }
     static func setFan(_ on: Bool) -> AromaFrame { AromaFrame(.write, .fan, data: [on ? 0x10 : 0x00]) }
     static func read(_ parameter: Parameter) -> AromaFrame { AromaFrame(.read, parameter) }
+
+    /// Writes one day's five slots to every day in `dayMask` (bit 0 = Monday ... bit 6 = Sunday). The write uses parameter 0x16
+    /// even though the read is 0x15 (verified on the device).
+    static func writeSchedule(dayMask: UInt8, day: DaySchedule) -> AromaFrame {
+        AromaFrame(command: Command.write.rawValue, parameter: 0x16, data: [dayMask] + day.bytes)
+    }
 }
 
 /// Notifications arrive in small pieces (17 bytes at a time). This puts them back together and
@@ -67,6 +73,7 @@ struct DiffuserStatus: Equatable, Sendable {
     var fanOn: Bool?
     var workSeconds: Int?
     var pauseSeconds: Int?
+    var schedule: WeekSchedule?
 
     mutating func apply(_ frame: AromaFrame) {
         guard frame.command == AromaFrame.Command.read.rawValue || frame.command == AromaFrame.Command.status.rawValue,
@@ -76,6 +83,8 @@ struct DiffuserStatus: Equatable, Sendable {
             if let first = frame.data.first, frame.data.count == 1 { fanOn = first != 0 }
         case .diffuser:
             if let first = frame.data.first, frame.data.count == 1 { diffuserOn = first != 0 }
+        case .schedule:
+            if let week = WeekSchedule(bytes: frame.data) { schedule = week }
         case .status:
             // on/off, work seconds (16-bit big-endian), pause seconds (16-bit big-endian), then schedule bytes
             if frame.data.count >= 5 {

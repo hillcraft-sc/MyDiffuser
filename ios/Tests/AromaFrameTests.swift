@@ -50,4 +50,44 @@ final class AromaFrameTests: XCTestCase {
         status.apply(AromaFrame(command: 0x52, parameter: 0x10, data: Array("NACK".utf8)))   // Wi-Fi-only parameter over Bluetooth
         XCTAssertEqual(status, DiffuserStatus())
     }
+
+    // MARK: Schedule (bytes verified on the real device)
+
+    private let dayBlock = "0900130011000a003c" + "0000000011000a0078" + "0000000010000a0078" + "0000000010000a0078" + "0000000010000a0078"
+
+    private func blockBytes(_ hex: String) -> [UInt8] { Array(data(hex)) }
+
+    func testParsesAndRewritesADay() throws {
+        let day = try XCTUnwrap(DaySchedule(bytes: blockBytes(dayBlock)))
+        XCTAssertEqual(day.slots.count, 5)
+        XCTAssertEqual(day.slots[0], ScheduleSlot(startHour: 9, startMinute: 0, endHour: 19, endMinute: 0, flags: 0x11, spraySeconds: 10, pauseSeconds: 60))
+        XCTAssertTrue(day.slots[0].isEnabled)
+        XCTAssertFalse(day.slots[2].isEnabled)                  // flags 0x10
+        XCTAssertEqual(day.bytes, blockBytes(dayBlock))           // unchanged data round-trips exactly
+    }
+
+    func testEditingKeepsUnknownFlagBits() throws {
+        var day = try XCTUnwrap(DaySchedule(bytes: blockBytes(dayBlock)))
+        day.slots[2].isEnabled = true                            // 0x10 -> 0x11
+        XCTAssertEqual(day.slots[2].flags, 0x11)
+        day.slots[2].isEnabled = false
+        XCTAssertEqual(day.slots[2].flags, 0x10)
+    }
+
+    func testScheduleWriteMatchesTheFrameSentToTheRealDevice() throws {
+        var day = try XCTUnwrap(DaySchedule(bytes: blockBytes(dayBlock)))
+        day.slots[0].spraySeconds = 12                           // the controlled test: Sunday, slot 1 spray 10 -> 12 s
+        let frame = AromaFrame.writeSchedule(dayMask: WeekSchedule.mask(forDay: 6), day: day)
+        XCTAssertEqual(hex(frame.encoded()),
+                       "a5aaac3b5716400900130011000c003c0000000011000a00780000000010000a00780000000010000a00780000000010000a0078c5ccca")
+    }
+
+    func testReadsAWholeWeek() throws {
+        let week = try XCTUnwrap(WeekSchedule(bytes: Array((0..<7).flatMap { _ in blockBytes(dayBlock) })))
+        XCTAssertEqual(week.days.count, 7)
+        var status = DiffuserStatus()
+        status.apply(AromaFrame(command: 0x52, parameter: 0x15, data: Array((0..<7).flatMap { _ in blockBytes(dayBlock) })))
+        XCTAssertEqual(status.schedule, week)
+        XCTAssertNil(WeekSchedule(bytes: [1, 2, 3]))             // wrong length is rejected, not guessed at
+    }
 }
