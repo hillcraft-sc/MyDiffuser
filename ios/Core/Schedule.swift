@@ -59,7 +59,6 @@ struct DaySchedule: Equatable, Sendable {
 /// and the 7th block; Tuesday is bit 1 (0x02) and the 2nd block. Monday, Wednesday...Saturday follow the same pattern.
 struct WeekSchedule: Equatable, Sendable {
     static let dayCount = 7
-    static let dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     var days: [DaySchedule]
 

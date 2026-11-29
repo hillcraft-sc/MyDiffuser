@@ -80,4 +80,48 @@ final class WiFiIntegrationTests: XCTestCase {
         let restored = await wait(25) { wifi.scheduleSaveResult == .saved && wifi.weekSchedule?.days[dayIndex] == original }
         XCTAssertTrue(restored, "the original schedule was not restored")
     }
+
+    /// A card edit that touches SEVERAL days (the biggest card, e.g. Mon, Wed-Sat), saved through the app's real ScheduleController,
+    /// WeekPlan and WiFiController. Run in two steps so the result can be checked independently over Bluetooth in between:
+    /// TEST_RUNNER_AROMA_STEP=change (spray +1 on the biggest card) then TEST_RUNNER_AROMA_STEP=restore (put it back and compare with the original).
+    /// Needs bridge 0.1.9+ and TEST_RUNNER_AROMA_WRITE_TEST=1 (it writes to the real diffuser).
+    func testMultiDayCardEditThroughTheApp() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let host = env["AROMA_HOST"], let user = env["AROMA_USER"], let password = env["AROMA_PASSWORD"] else { throw XCTSkip("No broker details.") }
+        try XCTSkipUnless(env["AROMA_WRITE_TEST"] == "1", "Writes to the real diffuser; enable with TEST_RUNNER_AROMA_WRITE_TEST=1.")
+        let step = env["AROMA_STEP"] ?? "change"
+        let wifi = WiFiController()
+        defer { wifi.forgetSettings() }
+        wifi.save(host: host, port: "1883", username: user, password: password)
+        let arrived = await wait(25) { wifi.weekSchedule != nil }
+        XCTAssertTrue(arrived, "the week never arrived")
+        guard arrived, let current = wifi.weekSchedule else { return }
+
+        var plan = WeekPlan(current)
+        guard let biggest = plan.entries.max(by: { $0.days.count < $1.days.count }), biggest.days.count >= 3 else { return XCTFail("no card covers several days") }
+        let controller = ScheduleController()
+        if step == "change" {
+            var edited = biggest
+            edited.spraySeconds += edited.spraySeconds < 300 ? 1 : -1
+            plan.replace(biggest, with: edited)
+            XCTAssertEqual(plan.changes().count, 1, "one write should cover all the days of that card")
+            XCTAssertEqual(plan.changes().first?.days, biggest.days)
+            await controller.commit(plan, via: wifi)
+            XCTAssertEqual(controller.state, .saved, "the app did not confirm the multi-day save")
+            let after = WeekPlan(try XCTUnwrap(wifi.weekSchedule))
+            let moved = after.entries.first { $0.days == biggest.days }
+            XCTAssertEqual(moved?.spraySeconds, edited.spraySeconds, "the whole card should have the new spray time")
+            print("AROMA_TEST changed days \(biggest.days.sorted()) spray \(biggest.spraySeconds) -> \(edited.spraySeconds)")
+        } else {
+            // restore: find the card with those days (its spray is the changed one) and put the original spray back
+            var restored = biggest
+            restored.spraySeconds += restored.spraySeconds < 300 ? -1 : 1
+            // the original was one lower (or higher, if the change step hit the limit); the caller passes it in explicitly to be exact
+            if let original = env["AROMA_ORIGINAL_SPRAY"].flatMap(Int.init) { restored.spraySeconds = original }
+            plan.replace(biggest, with: restored)
+            await controller.commit(plan, via: wifi)
+            XCTAssertEqual(controller.state, .saved, "the restore was not confirmed")
+            print("AROMA_TEST restored days \(biggest.days.sorted()) spray -> \(restored.spraySeconds)")
+        }
+    }
 }

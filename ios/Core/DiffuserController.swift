@@ -208,6 +208,7 @@ final class DiffuserController: NSObject {
         active = nil; writeCharacteristic = nil
         outbox = []; writing = false; awaiting = nil; assembler = AromaFrameAssembler()
         status = DiffuserStatus(); signal = nil; pendingSave = nil
+        DebugLog.log("bluetooth reset -> \(connection)")
         self.connection = connection
     }
 

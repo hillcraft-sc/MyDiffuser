@@ -122,8 +122,11 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 2. `cd ios && xcodegen generate`, open `AromaClone.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
 3. Tap the gear icon: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
-4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both. The schedule editor
-   (spray and pause times per time slot, per day) works in both too, and always confirms by reading the diffuser's answer back.
+4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both.
+5. The **Schedule** tab shows your schedules as cards, like alarms: a time range, the days it runs on, and how it sprays (spray for, then rest for). Tap a card
+   to change it, tap **+** to add one, swipe to delete. If several days have the same times, they appear as one card with those days filled in. It works over
+   Wi-Fi or Bluetooth, shows the last schedule it saw when the diffuser cannot be reached, and after every save it reads the diffuser's answer back to confirm.
+   (The diffuser itself stores up to five time slots per day; the app hides that and refuses a day that would need more.)
 
 Wi-Fi control works while the phone is on your home network. It does not reach your broker from outside, and you should not open your broker to the internet to change that.
 
@@ -140,6 +143,7 @@ Wi-Fi control works while the phone is on your home network. It does not reach y
 | The Mac cannot connect over Bluetooth right after the phone app closed | The diffuser takes one Bluetooth connection and may need a minute to accept a new one. Wait and retry. |
 | Bluetooth drops when the app reads the schedule | A weak signal. The app already sends one request at a time and waits for each answer; move closer. |
 | Home Assistant lags behind the phone | Bluetooth changes are not announced over Wi-Fi; the bridge re-checks every 20 s. |
+| After changing the bridge user's password in Home Assistant, nothing connects | The Mosquitto app keeps accepting the old password until it is **restarted**. Change the password in Home Assistant first, restart Mosquitto, then update the bridge add-on's `ha_mqtt_password` and the phone app, and restart the bridge. A wrong order (or skipping the Home Assistant step) leaves the bridge and app offering a password the account does not have. |
 | The iPhone app says the broker refused the login | Wrong username or password, or the user cannot connect. Check them in Home Assistant under *People → Users*. |
 | The schedule editor says "Waiting for the schedule from the bridge" | The bridge is older than version 0.1.9, or it has not read the week yet (about 10 seconds after the diffuser connects). |
 | Home Assistant's add-on log shows a Cloudflare "524" page | You are viewing the log through a Cloudflare tunnel, which cuts long requests. Open Home Assistant by its local address instead. |

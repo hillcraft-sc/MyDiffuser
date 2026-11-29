@@ -30,3 +30,12 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: AromaClone
+  AromaCloneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: AromaClone

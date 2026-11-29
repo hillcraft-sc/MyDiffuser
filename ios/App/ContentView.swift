@@ -2,18 +2,45 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var model = AppModel()
+    @State private var tab = Self.launchTab
+
+    private static var launchTab: Tab {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-tab"), i + 1 < args.count, let t = Tab(rawValue: args[i + 1]) { return t }
+        #endif
+        return .control
+    }
+
+    enum Tab: String { case control, schedule, settings }
 
     var body: some View {
+        TabView(selection: $tab) {
+            controlTab.tabItem { Label("Control", systemImage: "switch.2") }.tag(Tab.control)
+            ScheduleTab(model: model).tabItem { Label("Schedule", systemImage: "calendar") }.tag(Tab.schedule)
+            NavigationStack { WiFiSettingsView(wifi: model.wifi) }.tabItem { Label("Wi-Fi", systemImage: "wifi") }.tag(Tab.settings)
+        }
+    }
+
+    private var controlTab: some View {
         NavigationStack {
             List {
                 routeSection
-                if model.route == .bluetooth, case .bluetoothUnavailable = model.ble.connection { EmptyView() }
+                if bluetoothBlocksControls { EmptyView() }
                 else if model.isReachable { controlsSection }
                 else if model.route == .bluetooth { devicesSection }
             }
             .navigationTitle("Diffuser")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Image(systemName: "gearshape") } } }
         }
+    }
+
+    /// True when Bluetooth is the route but cannot be used at all (off, denied, or missing). The demo data bypasses this in the simulator.
+    private var bluetoothBlocksControls: Bool {
+        #if DEBUG
+        if model.demo != nil { return false }
+        #endif
+        if model.route == .bluetooth, case .bluetoothUnavailable = model.ble.connection { return true }
+        return false
     }
 
     // MARK: Connection
@@ -35,7 +62,7 @@ struct ContentView: View {
         switch model.route {
         case .wifi:
             switch model.wifi.connection {
-            case .notConfigured: NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
+            case .notConfigured: Button { tab = .settings } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
             case .connecting: Label("Connecting over Wi-Fi…", systemImage: "arrow.triangle.2.circlepath")
             case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             case .connected:
@@ -52,7 +79,7 @@ struct ContentView: View {
                 if let signal = model.ble.signal { signalRow(signal) }
             }
             if model.mode == .automatic && !model.wifi.isConfigured {
-                NavigationLink { WiFiSettingsView(wifi: model.wifi) } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
+                Button { tab = .settings } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
             }
         }
     }
@@ -97,19 +124,18 @@ struct ContentView: View {
                 switchRow("Fan", systemImage: "fan.fill", known: model.status.fanOn != nil,
                           isOn: Binding(get: { model.status.fanOn ?? false }, set: { model.setFan($0) }))
             }
+            if let today = model.todaySummary {
+                Section {
+                    Button { tab = .schedule } label: {
+                        HStack { Label("Today", systemImage: "calendar"); Spacer(); Text(today).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                    }
+                    .buttonStyle(.plain)
+                } footer: { Text("Tap to open the schedule.") }
+            }
             if model.route == .bluetooth {
-                Section("Cycle") {
-                    row("Spray time", seconds: model.ble.status.workSeconds)
-                    row("Pause time", seconds: model.ble.status.pauseSeconds)
-                    NavigationLink("Edit schedule") { ScheduleView(source: model.ble) }
-                }
                 Section {
                     Button("Refresh", action: model.ble.refresh)
                     Button("Disconnect", role: .destructive, action: model.ble.disconnect)
-                }
-            } else {
-                Section("Schedule") {
-                    NavigationLink("Edit schedule") { ScheduleView(source: model.wifi) }
                 }
             }
         }
@@ -126,14 +152,6 @@ struct ContentView: View {
             } else {
                 ProgressView()
             }
-        }
-    }
-
-    private func row(_ title: String, seconds: Int?) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(seconds.map { "\($0) s" } ?? "…").foregroundStyle(.secondary)
         }
     }
 }

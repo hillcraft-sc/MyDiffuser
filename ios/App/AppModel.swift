@@ -20,12 +20,27 @@ final class AppModel {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "route.mode"); evaluate() }
     }
     private(set) var route: Route = .bluetooth
+    #if DEBUG
+    let demo: DemoScheduleSource? = ProcessInfo.processInfo.arguments.contains("-demo") ? DemoScheduleSource() : nil
+    #endif
 
     @ObservationIgnored private var unreachableSince: Date?
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init() {
         mode = Mode(rawValue: UserDefaults.standard.string(forKey: "route.mode") ?? "") ?? .automatic
+        #if DEBUG
+        // Simulator testing only: broker details come from a private file in the app's own folder, read once and deleted.
+        let args = ProcessInfo.processInfo.arguments
+        let given = args.firstIndex(of: "-debugBrokerFile").flatMap { $0 + 1 < args.count ? URL(fileURLWithPath: args[$0 + 1]) : nil }
+        if let file = given ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("debug-broker.json") {
+            if let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+               let host = json["host"], let user = json["user"], let password = json["password"] {
+                wifi.save(host: host, port: "1883", username: user, password: password)
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        #endif
         wifi.start()
         route = (mode == .bluetooth || !wifi.isConfigured) ? .bluetooth : .wifi
         applyRoute()
@@ -54,7 +69,10 @@ final class AppModel {
                 desired = Date().timeIntervalSince(unreachableSince ?? Date()) > patience ? .bluetooth : route
             }
         }
-        if desired != route { route = desired; applyRoute() }
+        if desired != route {
+            DebugLog.log("route \(route) -> \(desired) (mode \(mode), wifi configured=\(wifi.isConfigured) online=\(wifi.isOnline) connection=\(wifi.connection))")
+            route = desired; applyRoute()
+        }
     }
 
     private func applyRoute() {
@@ -70,12 +88,32 @@ final class AppModel {
     func setDiffuser(_ on: Bool) { route == .wifi ? wifi.setDiffuser(on) : ble.setDiffuser(on) }
     func setFan(_ on: Bool) { route == .wifi ? wifi.setFan(on) : ble.setFan(on) }
 
-    var scheduleSource: any ScheduleSource { route == .wifi ? wifi : ble }
+    var scheduleSource: any ScheduleSource {
+        #if DEBUG
+        if let demo { return demo }
+        #endif
+        return route == .wifi ? wifi : ble
+    }
 
     var isReachable: Bool {
+        #if DEBUG
+        if demo != nil { return true }
+        #endif
         switch route {
-        case .wifi: wifi.isOnline
-        case .bluetooth: if case .connected = ble.connection { true } else { false }
+        case .wifi:
+            return wifi.isOnline
+        case .bluetooth:
+            if case .connected = ble.connection { return true }
+            return false
         }
+    }
+
+    /// Today's windows as one line for the Control tab, from the live schedule or the last one seen.
+    var todaySummary: String? {
+        guard let week = scheduleSource.weekSchedule ?? ScheduleCache.load() else { return nil }
+        let plan = DayPlan(week.days[WeekSchedule.todayIndex()])
+        guard let first = plan.enabledWindows.first else { return "Off all day" }
+        let more = plan.enabledWindows.count > 1 ? " (+\(plan.enabledWindows.count - 1) more)" : ""
+        return "\(TimeText.range(first)) · \(TimeText.duration(seconds: first.spraySeconds)) on, \(TimeText.duration(seconds: first.pauseSeconds)) off\(more)"
     }
 }

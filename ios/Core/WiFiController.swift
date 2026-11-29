@@ -86,6 +86,7 @@ final class WiFiController {
     }
 
     private func clientStateChanged(_ state: MQTTClient.State) {
+        DebugLog.log("broker state -> \(state)")
         switch state {
         case .connected: connection = .connected
         case .connecting: connection = .connecting
@@ -103,10 +104,11 @@ final class WiFiController {
     private func received(_ topic: String, _ payload: Data) {
         guard let message = AromaTopics.parse(topic: topic, payload: payload) else { return }
         switch message {
-        case .availability(let mac, let online): devices[mac, default: DeviceState()].online = online
+        case .availability(let mac, let online): DebugLog.log("availability \(online)"); devices[mac, default: DeviceState()].online = online
         case .diffuser(let mac, let on): devices[mac, default: DeviceState()].diffuserOn = on; settle("diffuser", mac: mac, value: on)
         case .fan(let mac, let on): devices[mac, default: DeviceState()].fanOn = on; settle("fan", mac: mac, value: on)
         case .scheduleDay(let mac, let day, let schedule):
+            if schedules[mac]?[day] != schedule { DebugLog.log("schedule day \(day) changed") }
             schedules[mac, default: [:]][day] = schedule
             if mac == selectedMAC { checkPendingSave() }
         }
