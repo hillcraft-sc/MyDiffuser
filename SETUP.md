@@ -130,6 +130,21 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 
 Wi-Fi control works while the phone is on your home network. It does not reach your broker from outside, and you should not open your broker to the internet to change that.
 
+## Step 4 (optional): get a notification when the diffuser goes offline
+
+The diffuser shows as **unavailable** in Home Assistant when it loses Wi-Fi, stops answering for 90 seconds, or the bridge or broker is down.
+A blueprint in this repo turns that into a phone notification through the Home Assistant app (no extra server; works even when the iPhone app is closed).
+
+1. Install the Home Assistant app on your phone and sign in, so Home Assistant has a notification target for it.
+2. In Home Assistant: **Settings > Automations & Scenes > Blueprints > Import Blueprint**, and paste the raw address of
+   `blueprints/automation/aroma_link/diffuser_offline.yaml` in this repo
+   (`https://raw.githubusercontent.com/hillcraft-sc/aroma-link-clone/main/blueprints/automation/aroma_link/diffuser_offline.yaml`).
+   Or copy the file into `/config/blueprints/automation/aroma_link/` and reload.
+3. **Create automation** from it and choose the Diffuser switch, your phone's notification action (for example `notify.mobile_app_your_iphone`),
+   and how many minutes it must be offline before you hear about it (default 15, so brief blips and Home Assistant restarts stay quiet).
+
+You get one notification when it has been offline that long, and, if you leave the option on, one when it is back.
+
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |

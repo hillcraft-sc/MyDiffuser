@@ -1,0 +1,90 @@
+blueprint:
+  name: Aroma-Link diffuser offline alert
+  description: >
+    Sends a notification when your Aroma-Link diffuser has been unreachable for a while, and (optionally) when it comes back.
+    The diffuser shows as "unavailable" in Home Assistant when it has lost its Wi-Fi connection to the bridge, or when the bridge or
+    your MQTT broker is down, so this covers all three.
+
+
+    Needs the Home Assistant app on your phone for the notification to reach you (Settings > Companion app).
+    Use a few minutes of delay: after a lost connection the diffuser can take several minutes to reconnect by itself, and Home Assistant
+    itself briefly shows everything as unavailable while it restarts.
+  domain: automation
+  input:
+    diffuser:
+      name: Diffuser
+      description: The "Diffuser" switch that the Aroma-Link bridge created.
+      selector:
+        entity:
+          domain: switch
+    notify_service:
+      name: Notification action
+      description: >
+        The notification action to use, for example notify.mobile_app_your_iphone. To find yours, open Developer tools > Actions and
+        type "notify.mobile_app" in the search box. Leave it as notify.notify to use your default notification target.
+      default: notify.notify
+      selector:
+        text:
+    offline_minutes:
+      name: Minutes offline before alerting
+      description: How long the diffuser must stay unavailable before you are told.
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: minutes
+          mode: box
+    notify_when_back:
+      name: Also tell me when it is back
+      description: Sends a second notification when it reconnects, but only if the first one was sent.
+      default: true
+      selector:
+        boolean:
+
+mode: queued
+max_exceeded: silent
+
+variables:
+  diffuser: !input diffuser
+  notify_service: !input notify_service
+  offline_minutes: !input offline_minutes
+  notify_when_back: !input notify_when_back
+  name: "{{ state_attr(diffuser, 'friendly_name') or 'The diffuser' }}"
+
+trigger:
+  - platform: state
+    id: offline
+    entity_id: !input diffuser
+    to: unavailable
+    for:
+      minutes: !input offline_minutes
+  - platform: state
+    id: back
+    entity_id: !input diffuser
+    from: unavailable
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: offline
+        sequence:
+          - action: "{{ notify_service }}"
+            data:
+              title: "Diffuser offline"
+              message: "{{ name }} has not been reachable for {{ offline_minutes }} minutes. Check the diffuser's power and Wi-Fi, and that the Aroma-Link bridge is running."
+      - conditions:
+          - condition: trigger
+            id: back
+          - condition: template
+            value_template: "{{ notify_when_back }}"
+          # only if it was away long enough for the first alert to have been sent (this also ignores brief blips and Home Assistant restarts)
+          - condition: template
+            value_template: >
+              {{ (as_timestamp(trigger.to_state.last_changed) - as_timestamp(trigger.from_state.last_changed)) >= (offline_minutes | int) * 60 }}
+        sequence:
+          - action: "{{ notify_service }}"
+            data:
+              title: "Diffuser back online"
+              message: "{{ name }} is reachable again."
