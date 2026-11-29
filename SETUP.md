@@ -1,0 +1,157 @@
+# Setup guide
+
+This turns an Aroma-Link Wi-Fi/Bluetooth scent diffuser into a device you control yourself: from Home Assistant, and from an iPhone app,
+over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
+
+**Read this first**
+- This is an unofficial project, not affiliated with the vendor. It is for **your own device on your own network**.
+- It was developed against **one diffuser**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SE`, firmware `V1.0.20250419`.
+  Other models or firmware may behave differently. `PROTOCOL.md` records exactly what was observed and what is still unknown.
+- It was tested with Home Assistant OS and the Mosquitto broker app 7.1.3, an iPhone on iOS 17+, and a Mac with Xcode.
+- The connections are **not encrypted** (plain MQTT). Use it on a trusted home network and never expose the broker or the bridge to the internet.
+- Your capture files and the activation message (below) contain private material (your Wi-Fi password, a vendor-issued token). **Never commit or share them.**
+  The repository's `.gitignore` already excludes the usual names.
+
+## What you need
+
+| You need | Why |
+|---|---|
+| The diffuser and the vendor's **Aroma-Link** app | for the first Wi-Fi setup |
+| An MQTT broker (Home Assistant's **Mosquitto broker** app is fine) | the bridge and the iPhone app talk to it |
+| Home Assistant with the **MQTT integration** (optional but the point of the bridge) | the Diffuser and Fan switches appear automatically |
+| A machine that stays on, to run the **bridge** | as a Home Assistant add-on, or any machine with Python 3 |
+| A **DNS server you control** (AdGuard Home, Pi-hole, a router with custom DNS) | to point the diffuser's server name at the bridge |
+| A **Mac with Xcode** | to build the iPhone app, and (route B) to point the diffuser at your bridge over Bluetooth |
+
+## How it works
+
+After the vendor app sets it up, the diffuser's Wi-Fi module is an MQTT client that connects to the vendor's server (for the author's diffuser:
+`iot-south.landecia.com`, port 1883). The **bridge** pretends to be that server: it speaks the diffuser's protocol and republishes everything to your
+own broker, with Home Assistant discovery. Nothing goes to the vendor.
+
+One quirk shapes the whole setup: the diffuser stays **silent** until it has received a long "activation" message that the vendor's server sends, and it seems
+to forget that when its server address is changed. So there are two ways in:
+
+- **Route A: keep the vendor's server name** and just redirect it, with your DNS, to the bridge. The diffuser stays activated, so nothing needs capturing.
+  The catch: the bridge must listen on port **1883**, so it cannot run on the same machine as your broker.
+- **Route B: give the diffuser a new address** (over Bluetooth) so the bridge can run next to Mosquitto, for example as a Home Assistant add-on on its own
+  port. The diffuser loses its activation, so you capture the activation message once and give it to the bridge.
+
+Route B is what the author runs every day. Route A was tested briefly with the bridge on a Mac. Pick A if you have a spare machine; B if your Home Assistant
+box is the only thing you have.
+
+## Step 1: set the diffuser up with the vendor app (both routes)
+
+1. Use a **2.4 GHz** Wi-Fi network. The Wi-Fi name and password are each limited to **20 bytes** by the diffuser's protocol: a longer name is refused.
+   A separate guest network with a short name works well, and is good practice for a gadget like this.
+2. Put your phone on that same network, open the vendor app, and run its **Wi-Fi setup**. If the app says it found no devices, force-quit it and start
+   the Wi-Fi setup first, without connecting over Bluetooth (the diffuser accepts only one Bluetooth connection at a time and stops advertising while connected).
+3. Wait until the app shows the diffuser online. This registers it with the vendor's cloud, which is what makes the vendor's server send the activation message.
+
+Note the diffuser's address on your network and its MAC address (shown later in the bridge log). The MAC is also the suffix of its MQTT client name.
+
+## Route A: redirect the vendor's server name to the bridge
+
+1. **Find the server name your diffuser uses.** Power the diffuser off and on, then look at your DNS server's query log for lookups from the diffuser's address.
+   The name is likely `iot-south.landecia.com`; yours may differ by region.
+2. **Run the bridge on a machine where port 1883 is free** (not the machine running your broker). Needs Python 3 and `pip install paho-mqtt==2.1.0`.
+   Create `bridge.local.env` (any `*.local.*` file name is ignored by git):
+   ```
+   HA_MQTT_HOST=<your broker's address>
+   HA_MQTT_USER=<a login for the broker>
+   HA_MQTT_PASSWORD=<its password>
+   DEVICE_PORT=1883
+   ALLOWED_MACS=
+   ```
+   then `python3 bridge/aroma_bridge.py --env bridge.local.env`. Keep it running with whatever you use for that (systemd, Docker, launchd).
+3. **Add the DNS rewrite:** the server name → the bridge machine's IP address (give that machine a fixed address). While it is in place the vendor app can no
+   longer control the diffuser, which is the point.
+4. **Wait for the diffuser to reconnect.** After a lost connection it can wait ten minutes or more; powering it off and on is quicker.
+5. The bridge log should show `device <mac> connected`, then `diffuser = ON` and `fan = ON`. Put that MAC (12 hex digits, no colons) in `ALLOWED_MACS` and restart.
+   If the log shows the diffuser connecting but never answering, it has lost its activation: do the capture in Route B step B1, then set `ACTIVATION_SYS_HEX`.
+
+## Route B: a new address, bridge as a Home Assistant add-on
+
+**B1. Capture the activation message (once).**
+1. Make a file `proxy.local.env`:
+   ```
+   PASSTHROUGH=1
+   UPSTREAM_MQTT_HOST=<the vendor server's IP address>
+   UPSTREAM_MQTT_PORT=1883
+   ```
+   Look up the vendor server's address with a resolver that does **not** use your own rewrite, for example `dig +short @1.1.1.1 <server name>`.
+2. On a Mac (or any machine) with port 1883 free: `python3 tools/mqtt_fixup_proxy.py proxy.local.env 1883 > proxy.local.log`
+3. In your DNS server, rewrite the **server name to that machine's IP address**.
+4. Run the vendor app's **Wi-Fi setup again** (Step 1). The diffuser now connects through the proxy to the real vendor server, so everything works as normal while
+   the proxy records the conversation.
+5. `python3 tools/extract_activation.py proxy.local.log` saves the activation message to `activation.local.hex` (readable only by you) without printing it.
+   If it says only a short 18-byte message was seen, the vendor's server did not recognise the diffuser: repeat the vendor setup while the proxy runs.
+6. **Remove the DNS rewrite, stop the proxy, and delete `proxy.local.log`** (it contains private material).
+
+**B2. Install the add-on.**
+1. Copy the `bridge/` folder to the `addons` share of your Home Assistant as `aroma_link_bridge` (the Samba share app is the easiest way; over SSH you
+   need `sudo` to write there). Files must sit directly inside that folder, with `config.yaml` at its top.
+2. In Home Assistant open the app store, use the menu to **Check for updates**, find **Aroma-Link diffuser bridge** under *Local add-ons*, and install it.
+3. Options: leave `ha_mqtt_*` empty to use Home Assistant's MQTT service, or fill them in with a restricted user (see `bridge/DOCS.md`). Keep
+   `device_port` at **1890**: **1883 and 1884 belong to Mosquitto** and the add-on will not start on them. Put the diffuser's MAC in `allowed_macs` (after the first
+   connection shows it in the log) and paste the contents of `activation.local.hex` into `activation_sys_hex`.
+   *When the add-on is updated, Home Assistant keeps your old option values: re-check `device_port` after an update.*
+4. Start it. The log should show `bridge listening for diffusers on :1890` and `HA broker connected`.
+
+**B3. Point the diffuser at the add-on, over Bluetooth.** This needs a Mac close to the diffuser.
+1. Quit the vendor app and anything else using Bluetooth with the diffuser (it takes one connection at a time).
+2. `cp config.example.env config.local.env` and fill in `WIFI_SSID`, `WIFI_PASSWORD` (the same network as Step 1), `MQTT_HOST` (your Home Assistant's address) and `MQTT_PORT=1890`.
+   `MQTT_USER` and `MQTT_PASSWORD` are not checked by the bridge: use placeholders of 16 bytes or fewer, and **do not put your real broker password in this file**.
+3. `swiftc tools/provision.swift -o provision`, then `./provision config.local.env` (a dry run that validates the file), then `./provision config.local.env --send`.
+   If it says `timed out`, wait ten seconds and try again.
+4. The diffuser connects within a few minutes. The add-on log shows `device <mac> connected`, then the activation message being sent, then the diffuser's states.
+
+To undo any of this, run the vendor app's Wi-Fi setup again: it points the diffuser back at the vendor's server.
+
+## Step 2: Home Assistant
+
+With the MQTT integration set up, **Settings → Devices → MQTT** shows an **Aroma diffuser** with a **Diffuser** switch, a **Fan** switch and an availability status.
+Changes made from Bluetooth or the diffuser's own schedule appear within about 20 seconds. The weekly schedule is available over MQTT topics (see `bridge/DOCS.md`).
+
+To keep the bridge's login out of reach of the rest of your broker, give it its own user and read the access-control notes in `bridge/DOCS.md`. Be aware of the
+limit documented there: on the tested Mosquitto app version, an access list stopped the user *reading* other topics but not *publishing* to them.
+
+## Step 3: the iPhone app
+
+1. Install Xcode (iOS 17 or newer on the phone) and `brew install xcodegen`.
+2. `cd ios && xcodegen generate`, open `AromaClone.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
+   Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
+3. Tap the gear icon: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
+4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both. The schedule editor
+   (spray and pause times per time slot, per day) works in both too, and always confirms by reading the diffuser's answer back.
+
+Wi-Fi control works while the phone is on your home network. It does not reach your broker from outside, and you should not open your broker to the internet to change that.
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| The vendor app finds no diffuser during Wi-Fi setup | Something is connected to it over Bluetooth. Force-quit the app, then start the Wi-Fi setup first. |
+| The vendor app complains the Wi-Fi name is too long | The diffuser accepts 20 bytes for the name and for the password. Use a shorter network name (a guest network is fine). |
+| The add-on will not start, "port already in use" | You chose a port Mosquitto owns (1883, 1884, 8883, 8884). Use 1890 and edit `device_port` after any update. |
+| The bridge log shows `device … connected` but no states | The diffuser is not activated. Provide the activation message (`activation_sys_hex`), or send it once to `aroma/<mac>/activate`. |
+| The diffuser connects and disconnects every few seconds | It was set up over Bluetooth only and the vendor's server rejected it, or the bridge is sending nothing it understands. Redo the vendor Wi-Fi setup (B1). |
+| After reconfiguring, nothing connects for minutes | Normal: the diffuser retries slowly after a lost connection. Power-cycle it, or re-send the settings over Bluetooth. |
+| The Mac cannot connect over Bluetooth right after the phone app closed | The diffuser takes one Bluetooth connection and may need a minute to accept a new one. Wait and retry. |
+| Bluetooth drops when the app reads the schedule | A weak signal. The app already sends one request at a time and waits for each answer; move closer. |
+| Home Assistant lags behind the phone | Bluetooth changes are not announced over Wi-Fi; the bridge re-checks every 20 s. |
+| The iPhone app says the broker refused the login | Wrong username or password, or the user cannot connect. Check them in Home Assistant under *People → Users*. |
+| The schedule editor says "Waiting for the schedule from the bridge" | The bridge is older than version 0.1.9, or it has not read the week yet (about 10 seconds after the diffuser connects). |
+| Home Assistant's add-on log shows a Cloudflare "524" page | You are viewing the log through a Cloudflare tunnel, which cuts long requests. Open Home Assistant by its local address instead. |
+
+## Limits worth knowing
+
+- Verified on one diffuser model. The day numbering, activation behaviour and message formats are recorded in `PROTOCOL.md`, with the evidence for each.
+- Unencrypted MQTT; the device-facing port accepts any client that connects (set `allowed_macs`); the restricted broker user can still publish elsewhere.
+- Not covered yet: a second diffuser (untested), encrypted broker connections, notifications when the diffuser goes offline.
+
+## Working on it
+
+- The iPhone app's tests run with `xcodebuild test` (see `ios/README.md`); two optional live tests use a real broker and diffuser and skip themselves otherwise.
+- `tools/` has the programs used to investigate the protocol: a capture decoder, raw Bluetooth commands (`blecmd`), a stand-in broker, and the pass-through proxy.
+- If you find that your diffuser behaves differently, a capture (with your Wi-Fi password removed) plus a note in `PROTOCOL.md` is the most useful contribution.
