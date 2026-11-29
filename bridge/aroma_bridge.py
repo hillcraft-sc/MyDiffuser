@@ -38,8 +38,8 @@ def load_config():
 CFG = load_config()
 BRIDGE_ID = socket.gethostname()[:20]
 STATUS_TOPIC = f"aroma/bridge/{BRIDGE_ID}/status"      # one per bridge instance, so a second bridge cannot mark this one offline
-POLL_SECONDS = float(os.environ.get('AROMA_POLL_SECONDS', 60))      # test hooks; defaults are the real values
-SILENT_SECONDS = float(os.environ.get('AROMA_SILENT_SECONDS', 150))
+POLL_SECONDS = float(os.environ.get('AROMA_POLL_SECONDS', 20))      # test hooks; defaults are the real values
+SILENT_SECONDS = float(os.environ.get('AROMA_SILENT_SECONDS', 90))
 def log(msg): print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 # ---------- minimal MQTT 3.1.1 server side for the diffuser ----------

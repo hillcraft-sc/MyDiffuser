@@ -12,3 +12,8 @@ secrets.*
 *.local.*
 .DS_Store
 __pycache__/
+
+# iOS: the Xcode project is generated from ios/project.yml (run `xcodegen generate`)
+ios/*.xcodeproj/
+xcuserdata/
+DerivedData/

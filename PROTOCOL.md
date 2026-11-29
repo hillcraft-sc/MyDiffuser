@@ -144,3 +144,14 @@ Handshake / the "hang up" mystery:
 - A new user can capture their own with the pass-through proxy (tools/mqtt_fixup_proxy.py, PASSTHROUGH=1) while running the vendor app's
   Wi-Fi setup; it is the first long `sys` message from the server.
 - Also: the bridge's broker client id must be unique per instance (two bridges with 'aroma-bridge' kicked each other off).
+
+## Bluetooth reads (verified 2026-11-29 with tools/blecmd.swift)
+- R 03 -> fan state (0x10 on, 0x00 off).   R 08 -> diffuser switch (0x01 on); the device also pushes an S 09 status block:
+  [on/off] [work seconds BE16] [pause seconds BE16] [schedule start h, m] [end h, m] [flag]   (e.g. 01 000a 003c 0900 1300 01)
+- R 10, R 11, R 25 return "NACK" over Bluetooth: those parameters exist only on the Wi-Fi/MQTT side (10 = diffuser switch, 11 = fan there).
+  So BLE parameters: 08 = diffuser, 03 = fan; MQTT parameters: 10 = diffuser, 11 = fan.
+
+## Timing of a Bluetooth command (tools/bletrace.swift, 2026-11-29)
+Write -> ACK after ~130 ms -> status push (S 03 / S 08) carrying the NEW value ~30 ms later. Every read after that returns the new value.
+The device never reports a stale value after a write, so a UI that shows a brief flicker is reacting to its own cached copy or to a read
+reply that was requested before the command (ignore plain read replies for ~1.5 s after a write; always trust the S push).
