@@ -1,0 +1,36 @@
+# Aroma-Link diffuser bridge
+
+Status: v0.1, written for one diffuser (model A6/Pro300_2_SE). Tested end to end on Home Assistant OS with the Mosquitto add-on.
+
+## How it works
+The diffuser's Wi-Fi module is an MQTT client. After the vendor app sets it up, you point it at this add-on over Bluetooth instead of the
+vendor's cloud. The add-on speaks the diffuser's protocol (see PROTOCOL.md in the repository) and republishes it to your broker
+with Home Assistant discovery: a **Diffuser** switch, a **Fan** switch and an availability status.
+
+## Options
+| Option | Meaning |
+|---|---|
+| `ha_mqtt_host`, `ha_mqtt_port`, `ha_mqtt_user`, `ha_mqtt_password` | Your broker. Leave the host empty to use the Home Assistant MQTT service (`core-mosquitto`) with the add-on's full-access service login. Fill all four in to use a restricted user (recommended, see Access control). |
+| `device_port` | Port the diffuser connects to. The add-on uses the host network, so pick one that is free. **Not 1883 or 1884 (Mosquitto).** Default 1890. |
+| `allowed_macs` | Diffuser MAC addresses (12 hex digits, comma separated). Empty accepts any device that connects. |
+| `activation_sys_hex` | See Activation. |
+
+## Activation (important)
+A diffuser that has not received the vendor server's long opening `sys` message obeys commands but stays silent: no state, no replies.
+It appears to lose that state when its server address is changed. The add-on can send the message every time the diffuser connects, and resends
+it automatically if the diffuser goes quiet (three tries, then it marks the diffuser unavailable).
+The message is issued by the vendor for your device, so it is **not** in this repository. Capture yours once with `tools/mqtt_fixup_proxy.py`
+in pass-through mode while the vendor app runs its Wi-Fi setup, then paste the hex into `activation_sys_hex`.
+You can also send it once by publishing the hex to the topic `aroma/<mac>/activate`.
+
+## Access control (recommended)
+The Mosquitto add-on lets every logged-in user read and write every topic. To confine the bridge to its own topics, create a dedicated
+non-admin Home Assistant user, set the four `ha_mqtt_*` options to it, and add an ACL to Mosquitto (template: `acl/`). Read the warning in the
+template first: once an ACL is on, **only listed users have any access**.
+1. Copy `acl/acl.conf` to `/share/mosquitto/acl.conf` and make `/share/mosquitto/accesscontrollist` from `acl/accesscontrollist.example`, with your own users filled in.
+2. In the Mosquitto add-on set `customize: {active: true, folder: mosquitto}` and restart it.
+3. Check in the Mosquitto log that nothing you rely on is refused.
+
+## Security notes
+The device-facing port accepts any client that sends a CONNECT (the diffuser's own login is not checked, because only the vendor can verify it).
+Keep it on a trusted network and set `allowed_macs`.

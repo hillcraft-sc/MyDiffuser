@@ -1,0 +1,22 @@
+# Mosquitto access control list for the Home Assistant "Mosquitto broker" add-on.
+#
+# WARNING: once an ACL file is active, ONLY the users listed here get any access. Every user that connects to your
+# broker needs its own block. Find yours in the add-on's Log tab (lines "New client connected ... u'NAME'")
+# and under Settings > People > Users. If you forget one, that device or service stops working.
+
+# Required by Home Assistant itself (see the add-on's documentation):
+user addons
+topic readwrite #
+
+user homeassistant
+topic readwrite #
+
+# One block per other user that connects to your broker, for example:
+# user YOUR_OTHER_USER
+# topic readwrite #
+
+# The diffuser bridge: its own non-admin Home Assistant user. It may only use its own topics and publish
+# discovery for its own device(s). Add one "write" line per diffuser, using the MAC with no colons, lower case.
+user diffuser
+topic readwrite aroma/#
+topic write homeassistant/switch/aroma_<MAC>/+/config

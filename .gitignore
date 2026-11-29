@@ -1,0 +1,14 @@
+# Never publish: captures contain Wi-Fi passwords; vendor apps and extracted files are not ours
+*.pklg
+*.xapk
+*.apk
+*.ipa
+*.btsnoop
+captures/
+vendor/
+# secrets / local config
+.env
+secrets.*
+*.local.*
+.DS_Store
+__pycache__/

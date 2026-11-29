@@ -1,0 +1,28 @@
+name: "Aroma-Link diffuser bridge"
+version: "0.1.7"
+slug: aroma_link_bridge
+description: "Local MQTT bridge for Aroma-Link scent diffusers: shows them in Home Assistant without the vendor's cloud or app."
+url: "https://github.com/hillcraft-sc/aroma-link-clone"
+arch: [aarch64, amd64, armv7]
+startup: services
+boot: auto
+init: false
+services:
+  - mqtt:want
+host_network: true
+options:
+  ha_mqtt_host: ""
+  ha_mqtt_port: 1883
+  ha_mqtt_user: ""
+  ha_mqtt_password: ""
+  device_port: 1890
+  allowed_macs: ""
+  activation_sys_hex: ""
+schema:
+  ha_mqtt_host: str?
+  ha_mqtt_port: port
+  ha_mqtt_user: str?
+  ha_mqtt_password: password?
+  device_port: port
+  allowed_macs: str?
+  activation_sys_hex: str?
