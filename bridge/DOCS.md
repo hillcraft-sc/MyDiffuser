@@ -31,6 +31,12 @@ template first: once an ACL is on, **only listed users have any access**.
 2. In the Mosquitto add-on set `customize: {active: true, folder: mosquitto}` and restart it.
 3. Check in the Mosquitto log that nothing you rely on is refused.
 
+**What this does and does not achieve (tested on the Mosquitto add-on 7.1.3, 2026-11-29):** the ACL stopped the restricted user from
+*reading* anything outside its own topics (it could no longer see other devices' topics, including a camera feed). It did **not**
+stop that user from *publishing* to other topics: MQTT 5 publishes to unrelated topics, and to another device's Home Assistant
+discovery topic, were accepted. The ACL file was correct, so this appears to be how that add-on enforces write permissions; the cause was
+not investigated. Treat the bridge's broker password as sensitive accordingly.
+
 ## Security notes
 The device-facing port accepts any client that sends a CONNECT (the diffuser's own login is not checked, because only the vendor can verify it).
 Keep it on a trusted network and set `allowed_macs`.
