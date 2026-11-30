@@ -15,6 +15,8 @@ enum ScheduleCache {
         return WeekSchedule(bytes: bytes)
     }
 
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+
     static func save(_ week: WeekSchedule) {
         let hex = week.days.flatMap(\.bytes).map { String(format: "%02x", $0) }.joined()
         UserDefaults.standard.set(hex, forKey: key)

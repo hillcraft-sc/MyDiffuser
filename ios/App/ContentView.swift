@@ -38,23 +38,44 @@ struct ContentView: View {
     private var controlTab: some View {
         NavigationStack {
             List {
-                routeSection
+                if model.isDemo { demoBanner } else { routeSection }
                 if bluetoothBlocksControls { EmptyView() }
                 else if model.isReachable { controlsSection }
                 else if model.route == .bluetooth { devicesSection }
+                if offersDemo { demoOffer }
             }
             .navigationTitle("Diffuser")
             .task { await model.keepWatchingCycle() }                 // while this screen is open on Wi-Fi, keep the live spray/rest phase coming
         }
     }
 
-    /// True when Bluetooth is the route but cannot be used at all (off, denied, or missing). The demo data bypasses this in the simulator.
+    /// True when Bluetooth is the route but cannot be used at all (off, denied, or missing). The demo bypasses this: it uses no Bluetooth.
     private var bluetoothBlocksControls: Bool {
-        #if DEBUG
-        if model.demo != nil { return false }
-        #endif
+        if model.isDemo { return false }
         if model.route == .bluetooth, case .bluetoothUnavailable = model.ble.connection { return true }
         return false
+    }
+
+    // MARK: The demo
+
+    /// Offered only while the app has nothing real to show: no Wi-Fi setup and no diffuser connected.
+    private var offersDemo: Bool { !model.isDemo && !model.wifi.isConfigured && !model.isReachable }
+
+    private var demoOffer: some View {
+        Section {
+            Button { model.startDemo() } label: { Label("Try the demo", systemImage: "play.circle") }
+        } footer: {
+            Text("No diffuser? Look around with a pretend one: the switches, the schedule and the spray cycle all work. Nothing is sent to any device or server, and nothing is saved.")
+        }
+    }
+
+    private var demoBanner: some View {
+        Section {
+            Label("Demo: a pretend diffuser", systemImage: "play.circle.fill").foregroundStyle(Brand.accent)
+            Button("Leave the demo", role: .destructive) { model.endDemo() }
+        } footer: {
+            Text("Nothing here is real. Nothing is sent to any device or server, and nothing is saved.")
+        }
     }
 
     // MARK: Connection
@@ -160,7 +181,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                 } footer: { Text("Tap to open the schedule.") }
             }
-            if model.route == .bluetooth {
+            if model.route == .bluetooth && !model.isDemo {
                 Section {
                     Button("Refresh", action: model.ble.refresh)
                     Button("Disconnect", role: .destructive, action: model.ble.disconnect)

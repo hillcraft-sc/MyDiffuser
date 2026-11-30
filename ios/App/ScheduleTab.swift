@@ -63,7 +63,7 @@ struct ScheduleTab: View {
             .onAppear { source.requestSchedule(); controller.clear(); applyLaunchArguments(plan: plan) }
             .onChange(of: live) {
                 DebugLog.log("schedule tab: live changed (nil=\(live == nil))")
-                if let live { ScheduleCache.save(live); cached = live }
+                if let live, !model.isDemo { model.rememberSchedule(live); cached = live }
             }
             .refreshable { source.requestSchedule() }
         }
@@ -108,7 +108,9 @@ struct ScheduleTab: View {
 
     @ViewBuilder private func statusSection(live: WeekSchedule?) -> some View {
         Section {
-            if model.isReachable, live != nil {
+            if model.isDemo {
+                Label("Demo: a pretend diffuser", systemImage: "play.circle.fill").foregroundStyle(Brand.accent)
+            } else if model.isReachable, live != nil {
                 Label("Up to date, using \(model.route == .wifi ? "Wi-Fi" : "Bluetooth")", systemImage: model.route == .wifi ? "wifi" : "dot.radiowaves.left.and.right")
                     .foregroundStyle(Brand.accent)
             } else if model.isReachable {

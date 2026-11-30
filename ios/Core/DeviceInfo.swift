@@ -100,10 +100,8 @@ struct DeviceInfo: Equatable, Sendable, Codable {
 
     var displayAddress: String? { wifiMAC?.uppercased() }
 
-    #if DEBUG
     /// Made-up values for demo mode and screenshots.
     static let demo = DeviceInfo(model: "A6/Pro300_2_SEG", firmware: "V1.0.20250419", serial: "123456789012345", wifiMAC: "aa:bb:cc:dd:ee:ff")
-    #endif
 }
 
 /// The last details seen, kept so the Settings screen can show them while the diffuser is out of reach.

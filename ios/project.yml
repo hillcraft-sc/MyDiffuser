@@ -52,3 +52,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: MyDiffuser
+
+# One shared scheme, written into the project itself, so that building and testing work from the command line (and in Xcode) right after generating:
+# without it the scheme exists only if Xcode happens to have made one for your user, and regenerating the project removes that one.
+schemes:
+  MyDiffuser:
+    build:
+      targets:
+        MyDiffuser: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MyDiffuserTests
+        - MyDiffuserUITests
+    archive:
+      config: Release

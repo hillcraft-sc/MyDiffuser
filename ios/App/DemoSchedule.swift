@@ -1,8 +1,7 @@
-#if DEBUG
 import Foundation
 
-/// A fake schedule source used only for looking at the screens in the simulator (launch with `-demo`). It behaves like a connected
-/// diffuser: it holds a week in memory and "saves" changes after a short delay.
+/// A pretend diffuser for "Try the demo": it behaves like a connected one (the switches, the spray cycle and an editable week), entirely in memory.
+/// It never touches the network, Bluetooth or anything saved, so someone without a diffuser can look around, and nothing leaks into a real setup.
 @MainActor
 @Observable
 final class DemoScheduleSource: ScheduleSource {
@@ -11,6 +10,10 @@ final class DemoScheduleSource: ScheduleSource {
     var weekSchedule: WeekSchedule? { week }
     var scheduleSaveResult: ScheduleSaveResult? { result }
     var waitingHint: String { "Demo data" }
+    /// The pretend switches. Both start on, like a diffuser that has just been set up.
+    private(set) var status = DiffuserStatus(diffuserOn: true, fanOn: true)
+    func setDiffuser(_ on: Bool) { status.diffuserOn = on }
+    func setFan(_ on: Bool) { status.fanOn = on }
 
     init() {
         func hex(_ h: String) -> [UInt8] { stride(from: 0, to: h.count, by: 2).map { UInt8(h[h.index(h.startIndex, offsetBy: $0)...h.index(h.startIndex, offsetBy: $0 + 1)], radix: 16)! } }
@@ -18,6 +21,7 @@ final class DemoScheduleSource: ScheduleSource {
         // Sunday: two windows, to show a busier day
         let sunday = DaySchedule(bytes: hex("0800090011000f0078" + "1100173b1100050078" + "0000000010000a0078" + "0000000010000a0078" + "0000000010000a0078"))!
         week = WeekSchedule(days: (0..<6).map { _ in weekday } + [sunday])
+        #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demoRefresh") {
             Task { @MainActor [weak self] in
                 while !Task.isCancelled {
@@ -27,6 +31,7 @@ final class DemoScheduleSource: ScheduleSource {
                 }
             }
         }
+        #endif
     }
 
     func requestSchedule() {}
@@ -41,4 +46,3 @@ final class DemoScheduleSource: ScheduleSource {
         }
     }
 }
-#endif

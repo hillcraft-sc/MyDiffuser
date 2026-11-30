@@ -36,9 +36,9 @@ final class AppModel {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.storageKey) }
     }
     private(set) var route: Route = .bluetooth
-    #if DEBUG
-    let demo: DemoScheduleSource? = ProcessInfo.processInfo.arguments.contains("-demo") ? DemoScheduleSource() : nil
-    #endif
+    /// The pretend diffuser while "Try the demo" is on. Never remembered between launches, so nobody is left in it by accident.
+    private(set) var demo: DemoScheduleSource?
+    var isDemo: Bool { demo != nil }
 
     @ObservationIgnored private var unreachableSince: Date?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -62,6 +62,9 @@ final class AppModel {
         wifi.start()
         route = (mode == .bluetooth || !wifi.isConfigured) ? .bluetooth : .wifi
         applyRoute()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { startDemo() }
+        #endif
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -71,9 +74,29 @@ final class AppModel {
         }
     }
 
+    // MARK: The demo
+
+    /// Switches to the pretend diffuser: Bluetooth is stopped and nothing real is read or written until the demo ends.
+    func startDemo() {
+        demo = DemoScheduleSource()
+        ble.deactivate()
+    }
+
+    func endDemo() {
+        demo = nil
+        applyRoute()
+    }
+
+    /// Remembers the last schedule seen for the Schedule tab. Never the demo's: pretend data must not become a real user's "last schedule seen".
+    func rememberSchedule(_ week: WeekSchedule) {
+        if isDemo { return }
+        ScheduleCache.save(week)
+    }
+
     // MARK: Choosing a route
 
     private func evaluate() {
+        if isDemo { return }                      // the route is not used during the demo
         let desired: Route
         switch mode {
         case .wifi: desired = .wifi
@@ -103,21 +126,23 @@ final class AppModel {
 
     // MARK: What the screen shows and does
 
-    var status: DiffuserStatus { route == .wifi ? wifi.status : ble.status }
-    func setDiffuser(_ on: Bool) { route == .wifi ? wifi.setDiffuser(on) : ble.setDiffuser(on) }
-    func setFan(_ on: Bool) { route == .wifi ? wifi.setFan(on) : ble.setFan(on) }
+    var status: DiffuserStatus { demo?.status ?? (route == .wifi ? wifi.status : ble.status) }
+    func setDiffuser(_ on: Bool) {
+        if let demo { demo.setDiffuser(on); return }
+        route == .wifi ? wifi.setDiffuser(on) : ble.setDiffuser(on)
+    }
+    func setFan(_ on: Bool) {
+        if let demo { demo.setFan(on); return }
+        route == .wifi ? wifi.setFan(on) : ble.setFan(on)
+    }
 
     var scheduleSource: any ScheduleSource {
-        #if DEBUG
         if let demo { return demo }
-        #endif
         return route == .wifi ? wifi : ble
     }
 
     var isReachable: Bool {
-        #if DEBUG
-        if demo != nil { return true }
-        #endif
+        if isDemo { return true }
         switch route {
         case .wifi:
             return wifi.isOnline
@@ -130,18 +155,14 @@ final class AppModel {
     /// Details read over Bluetooth are stored on the broker for the bridge, Home Assistant and every other phone. Details read this session always are;
     /// details only remembered from earlier are offered just when the broker has none. (Never in demo mode.)
     private func shareWhatIsKnown() {
-        #if DEBUG
-        if demo != nil { return }
-        #endif
+        if isDemo { return }
         if let live = ble.status.info { wifi.shareDeviceInfo(live) }
         else if let remembered = DeviceInfoCache.load() { wifi.shareRememberedDeviceInfo(remembered) }
     }
 
     /// What the diffuser says about itself, for Settings: live from whichever route is in use, filled in from the last time we saw it.
     var deviceInfo: DeviceInfo? {
-        #if DEBUG
-        if demo != nil { return .demo }
-        #endif
+        if isDemo { return .demo }
         let live = route == .wifi ? wifi.deviceInfo : ble.status.info
         let merged = (DeviceInfoCache.load() ?? DeviceInfo()).merging(live)
         return merged.isEmpty ? nil : merged
@@ -156,20 +177,16 @@ final class AppModel {
         let inEffect = CycleStatus.current(week: week, now: date)
         // The live phase is shown only when the diffuser reports it just now AND the schedule says a window is open; anything else falls back to the schedule.
         let live = liveCycle(at: date)
-        #if DEBUG
-        if demo != nil, let live, let line = live.display(at: date) { return line }          // the demo has no real clock to agree with
-        #endif
+        if isDemo, let live, let line = live.display(at: date) { return line }          // the demo has no real clock to agree with
         return LiveCycle.headline(live: live, schedule: inEffect, now: date) ?? inEffect.display(today: WeekSchedule.todayIndex(date))
     }
 
     /// The live spray/rest phase. Wi-Fi only: over Bluetooth the diffuser refuses the status read, so there is none.
     func liveCycle(at date: Date) -> LiveCycle? {
-        #if DEBUG
-        if demo != nil {                                              // a pretend 15 s spray / 2 min rest, so the screen can be tested
+        if isDemo {                                                   // a pretend 15 s spray / 2 min rest
             let t = Int(date.timeIntervalSince1970) % 135
             return t < 15 ? LiveCycle(phase: .spray, left: 15 - t, receivedAt: date) : LiveCycle(phase: .rest, left: 135 - t, receivedAt: date)
         }
-        #endif
         guard route == .wifi else { return nil }
         return wifi.liveCycle(at: date)
     }
