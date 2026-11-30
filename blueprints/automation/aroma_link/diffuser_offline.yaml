@@ -1,5 +1,5 @@
 blueprint:
-  name: Aroma-Link diffuser offline alert
+  name: MyDiffuser offline alert
   description: >
     Sends a notification when your Aroma-Link diffuser has been unreachable for a while, and (optionally) when it comes back.
     The diffuser shows as "unavailable" in Home Assistant when it has lost its Wi-Fi connection to the bridge, or when the bridge or

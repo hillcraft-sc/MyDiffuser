@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import AromaClone
+@testable import MyDiffuser
 
 final class MQTTTests: XCTestCase {
     private func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }

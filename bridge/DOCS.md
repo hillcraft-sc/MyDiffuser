@@ -1,4 +1,4 @@
-# Aroma-Link diffuser bridge
+# MyDiffuser bridge
 
 Status: v0.1, written for one diffuser (model A6/Pro300_2_SE). Tested end to end on Home Assistant OS with the Mosquitto add-on.
 

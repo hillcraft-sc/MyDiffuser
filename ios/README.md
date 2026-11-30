@@ -4,8 +4,8 @@ SwiftUI app that controls the diffuser over Bluetooth (turn the diffuser and fan
 It can also control the diffuser over Wi-Fi: it talks MQTT to your broker using the topics the Home Assistant bridge publishes (`bridge/`).
 In Auto mode it uses Wi-Fi when that works and falls back to Bluetooth. The Schedule tab (alarm-style cards: times, days, spray and rest) works on either route. The Settings tab holds the broker login and an Appearance choice (System, Light or Dark; System follows the phone).
 
-Generate the project with `xcodegen generate`, then open `AromaClone.xcodeproj`, set your own Team under Signing, and run on an iPhone
-(Bluetooth does not work in the simulator). Run the tests with the `AromaClone` scheme.
+Generate the project with `xcodegen generate`, then open `MyDiffuser.xcodeproj`, set your own Team under Signing, and run on an iPhone
+(Bluetooth does not work in the simulator). Run the tests with the `MyDiffuser` scheme.
 
 - `Core/AromaFrame.swift`: message encoding/decoding (tested against real captured bytes)
 - `Core/DiffuserController.swift`: CoreBluetooth connection and commands
@@ -16,7 +16,7 @@ Generate the project with `xcodegen generate`, then open `AromaClone.xcodeproj`,
 - `Tests/`: unit tests
 
 Live test of the Wi-Fi route (needs a real broker and diffuser; credentials come from the environment, never from files):
-`TEST_RUNNER_AROMA_HOST=… TEST_RUNNER_AROMA_USER=… TEST_RUNNER_AROMA_PASSWORD=… xcodebuild test -only-testing:AromaCloneTests/WiFiIntegrationTests …`
+`TEST_RUNNER_AROMA_HOST=… TEST_RUNNER_AROMA_USER=… TEST_RUNNER_AROMA_PASSWORD=… xcodebuild test -only-testing:MyDiffuserTests/WiFiIntegrationTests …`
 The same client is also exercised from the Mac by `tools/mqtt_roundtrip`.
 
 UI tests (`UITests/`) tap through the screens in the simulator: demo mode needs nothing; the live variant needs `TEST_RUNNER_AROMA_DEBUG_FILE` (a private file with the broker details), and only looks and cancels.

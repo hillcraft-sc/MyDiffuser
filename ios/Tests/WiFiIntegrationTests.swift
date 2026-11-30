@@ -1,5 +1,5 @@
 import XCTest
-@testable import AromaClone
+@testable import MyDiffuser
 
 /// Runs the app's real Wi-Fi controller (settings, Keychain, MQTT client) against a real broker and a real diffuser.
 /// Skipped unless the broker details are supplied through the environment (TEST_RUNNER_AROMA_HOST / _USER / _PASSWORD).

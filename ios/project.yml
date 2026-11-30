@@ -1,4 +1,4 @@
-name: AromaClone
+name: MyDiffuser
 options:
   bundleIdPrefix: com.hillcraft
   deploymentTarget:
@@ -8,20 +8,20 @@ settings:
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: ""
 targets:
-  AromaClone:
+  MyDiffuser:
     type: application
     platform: iOS
     sources: [App, Core]
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Diffuser
+        CFBundleDisplayName: MyDiffuser
         UILaunchScreen: {}
         NSBluetoothAlwaysUsageDescription: Connects to your scent diffuser over Bluetooth to turn it on and off.
         NSLocalNetworkUsageDescription: Connects to the MQTT broker on your home network to control the diffuser over Wi-Fi.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-  AromaCloneTests:
+  MyDiffuserTests:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests]
@@ -29,8 +29,8 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: AromaClone
-  AromaCloneUITests:
+      - target: MyDiffuser
+  MyDiffuserUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
@@ -38,4 +38,4 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: AromaClone
+      - target: MyDiffuser

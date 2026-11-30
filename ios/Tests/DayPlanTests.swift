@@ -1,5 +1,5 @@
 import XCTest
-@testable import AromaClone
+@testable import MyDiffuser
 
 final class DayPlanTests: XCTestCase {
     private func bytes(_ hex: String) -> [UInt8] {

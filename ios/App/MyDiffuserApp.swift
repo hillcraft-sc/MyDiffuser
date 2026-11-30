@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AromaCloneApp: App {
+struct MyDiffuserApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
     }

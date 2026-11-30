@@ -1,8 +1,8 @@
-name: "Aroma-Link diffuser bridge"
+name: "MyDiffuser bridge"
 version: "0.1.10"
 slug: aroma_link_bridge
 description: "Local MQTT bridge for Aroma-Link scent diffusers: shows them in Home Assistant without the vendor's cloud or app."
-url: "https://github.com/hillcraft-sc/aroma-link-clone"
+url: "https://github.com/hillcraft-sc/mydiffuser"
 arch: [aarch64, amd64, armv7]
 startup: services
 boot: auto

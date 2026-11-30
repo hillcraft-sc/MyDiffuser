@@ -91,7 +91,7 @@ Note the diffuser's address on your network and its MAC address (shown later in 
 **B2. Install the add-on.**
 1. Copy the `bridge/` folder to the `addons` share of your Home Assistant as `aroma_link_bridge` (the Samba share app is the easiest way; over SSH you
    need `sudo` to write there). Files must sit directly inside that folder, with `config.yaml` at its top.
-2. In Home Assistant open the app store, use the menu to **Check for updates**, find **Aroma-Link diffuser bridge** under *Local add-ons*, and install it.
+2. In Home Assistant open the app store, use the menu to **Check for updates**, find **MyDiffuser bridge** under *Local add-ons*, and install it.
 3. Options: leave `ha_mqtt_*` empty to use Home Assistant's MQTT service, or fill them in with a restricted user (see `bridge/DOCS.md`). Keep
    `device_port` at **1890**: **1883 and 1884 belong to Mosquitto** and the add-on will not start on them. Put the diffuser's MAC in `allowed_macs` (after the first
    connection shows it in the log) and paste the contents of `activation.local.hex` into `activation_sys_hex`.
@@ -119,7 +119,7 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 ## Step 3: the iPhone app
 
 1. Install Xcode (iOS 17 or newer on the phone) and `brew install xcodegen`.
-2. `cd ios && xcodegen generate`, open `AromaClone.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
+2. `cd ios && xcodegen generate`, open `MyDiffuser.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
 3. Open the **Settings** tab: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
 4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both.
@@ -138,7 +138,7 @@ A blueprint in this repo turns that into a phone notification through the Home A
 1. Install the Home Assistant app on your phone and sign in, so Home Assistant has a notification target for it.
 2. In Home Assistant: **Settings > Automations & Scenes > Blueprints > Import Blueprint**, and paste the raw address of
    `blueprints/automation/aroma_link/diffuser_offline.yaml` in this repo
-   (`https://raw.githubusercontent.com/hillcraft-sc/aroma-link-clone/main/blueprints/automation/aroma_link/diffuser_offline.yaml`).
+   (`https://raw.githubusercontent.com/hillcraft-sc/mydiffuser/main/blueprints/automation/aroma_link/diffuser_offline.yaml`).
    Or copy the file into `/config/blueprints/automation/aroma_link/` and reload.
 3. **Create automation** from it and choose the Diffuser switch, your phone's notification action (for example `notify.mobile_app_your_iphone`),
    and how many minutes it must be offline before you hear about it (default 15, so brief blips and Home Assistant restarts stay quiet).

@@ -3,7 +3,7 @@ import Security
 
 /// Keeps small secrets (the broker password) in the iPhone's Keychain, never in the app's files or the repository.
 enum KeychainStore {
-    private static let service = "com.hillcraft.AromaClone"
+    private static let service = "com.hillcraft.MyDiffuser"
 
     static func read(_ account: String) -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,

@@ -1,4 +1,4 @@
-# Aroma-Link diffuser bridge (Home Assistant add-on)
+# MyDiffuser bridge (Home Assistant add-on)
 
 Runs a small server that your Aroma-Link diffuser connects to *instead of* the vendor's cloud. It republishes the diffuser to your
 MQTT broker with Home Assistant discovery, so it appears as two switches: **Diffuser** and **Fan**.
