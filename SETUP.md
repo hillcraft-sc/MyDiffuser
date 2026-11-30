@@ -182,14 +182,42 @@ Let's Encrypt checks that you own a name by having a tool add a temporary DNS re
      provider: dns-cloudflare
      cloudflare_api_token: <your token>
    ```
-   Start it and read its log. It writes `fullchain.pem` and `privkey.pem` into Home Assistant's `ssl` folder, which are the names Mosquitto looks for by default. (A
+   Start it and read its log. After about a minute (it waits 60 seconds for the DNS record to propagate) it should say **Successfully received certificate** and then stop by itself: that is
+   normal, it only runs when started. It makes `fullchain.pem` and `privkey.pem` in Home Assistant's `ssl` folder, which are the names Mosquitto looks for by default. (A
    wildcard certificate such as `*.example.com` is possible with the DNS challenge. It keeps the specific name out of the public certificate log, where
    every Let's Encrypt certificate is recorded.)
 5. In the **Mosquitto broker** app's Configuration, leave `certfile: fullchain.pem` and `keyfile: privkey.pem`, then **restart Mosquitto**. When both files exist it offers the
-   encrypted ports (8883, and 8884 for websockets) as well as 1883. Its documentation does not say what the log shows when this works: the real test is step 7.
-6. **Renew automatically.** The Let's Encrypt app does **not** renew by itself: it only checks (and renews about 30 days before expiry) when it is *started*. Make a Home Assistant
-   automation that runs every night and uses the **Restart app** action (the Supervisor action in *Developer tools, Actions*) on Let's Encrypt, then, a few minutes later, on Mosquitto.
-   Mosquitto's documentation does not say whether it notices a renewed certificate on its own, so restart it after each renewal.
+   encrypted ports (8883, and 8884 for websockets) as well as 1883. Its documentation does not say what the log shows when this works, so test it from a computer on your network:
+   `echo | openssl s_client -connect mqtt.example.com:8883 -servername mqtt.example.com -verify_hostname mqtt.example.com 2>/dev/null | grep 'Verify return code'`
+   should print `Verify return code: 0 (ok)`.
+6. **Renew automatically.** A Let's Encrypt certificate lasts 90 days, and the Let's Encrypt app does **not** renew by itself: it only checks (and renews about 30 days before expiry) when it is *started*.
+   Make two Home Assistant automations (Settings, Automations & Scenes, Create, three-dot menu, *Edit in YAML*). The first starts the app every night; it renews only when a renewal is due and otherwise just exits.
+   The second restarts Mosquitto once a week, because its documentation does not say whether it notices a renewed certificate on its own. Restarting Mosquitto briefly disconnects your MQTT devices, which is why
+   it is weekly and not nightly. (Check the app IDs: in *Developer tools, Actions*, search for `hassio.addon_start` and pick each app from the list. They are normally `core_letsencrypt` and `core_mosquitto`.)
+   ```yaml
+   alias: Check Let's Encrypt certificate
+   triggers:
+     - trigger: time
+       at: "03:30:00"
+   actions:
+     - action: hassio.addon_start
+       data:
+         addon: core_letsencrypt
+   ```
+   ```yaml
+   alias: Restart Mosquitto weekly so it picks up a renewed certificate
+   triggers:
+     - trigger: time
+       at: "03:45:00"
+   conditions:
+     - condition: time
+       weekday: [sun]
+   actions:
+     - action: hassio.addon_restart
+       data:
+         addon: core_mosquitto
+   ```
+   Home Assistant's trace for the second one will say "Condition did not pass" on any day but Sunday: that is correct, not an error.
 7. **On every phone**, open the app's **Settings**: broker address `mqtt.example.com` (the name, not the IP address), switch on **Encrypt the connection (TLS)**, enter the broker login, and tap
    **Save and connect**. It should connect with no fingerprint prompt. If a phone says it cannot reach the broker, that phone is probably not using your home DNS (check Private Relay,
    a custom DNS setting or a VPN), so the name does not resolve.
