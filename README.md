@@ -58,6 +58,10 @@ model string the diffuser reports. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for 
 
 Known limits: the diffuser's own link to the bridge is unencrypted (its firmware only speaks plain MQTT, so keep it on a separate network), the app-to-broker link can be encrypted with TLS (see `SETUP.md`), and only the Aromadd U5W has been tried.
 
+## Help and privacy
+
+Support and common questions: [mydiffuser.hillcraft-sc.com/support](https://mydiffuser.hillcraft-sc.com/support). Privacy policy (short version: the app collects nothing and makes no internet requests of its own): [mydiffuser.hillcraft-sc.com/privacy](https://mydiffuser.hillcraft-sc.com/privacy). No diffuser? The app has a "Try the demo" button on its first screen.
+
 ## Disclaimer
 
 This is an unofficial, independent project. It is **not affiliated with, endorsed by, or supported by** the vendor of the Aroma-Link or Aromadd apps
