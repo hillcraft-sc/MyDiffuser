@@ -3,6 +3,7 @@ import SwiftUI
 /// Where your MQTT broker is, and the (restricted) login the app should use. The password is kept in the iPhone's Keychain.
 struct WiFiSettingsView: View {
     let wifi: WiFiController
+    @Binding var appearance: AppModel.Appearance
     @Environment(\.dismiss) private var dismiss
     @State private var host = ""
     @State private var port = "1883"
@@ -11,6 +12,13 @@ struct WiFiSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppModel.Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: { Text("Appearance") } footer: { Text("System follows your iPhone's Light or Dark setting.") }
+
             Section {
                 TextField("Broker address (for example homeassistant.local)", text: $host)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -44,7 +52,7 @@ struct WiFiSettingsView: View {
                 }
             }
         }
-        .navigationTitle("Wi-Fi control")
+        .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { host = wifi.host; port = wifi.port; username = wifi.username }
     }

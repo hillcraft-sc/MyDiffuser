@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// Chooses how to reach the diffuser. Wi-Fi (through your broker) is preferred because it works from anywhere in the house;
 /// Bluetooth is the backup when Wi-Fi is not set up or not reachable. You can also force either one.
@@ -13,11 +14,26 @@ final class AppModel {
     }
     enum Route { case wifi, bluetooth }
 
+    /// Light or dark look for the app: follow the iPhone's setting (the default), or force one.
+    enum Appearance: String, CaseIterable, Identifiable {
+        case system, light, dark
+        var id: String { rawValue }
+        var title: String { switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" } }
+        /// What to hand to SwiftUI's preferredColorScheme: nil means "follow the phone".
+        var colorScheme: ColorScheme? { switch self { case .system: nil; case .light: .light; case .dark: .dark } }
+        static let storageKey = "appearance"
+        /// Anything unreadable or missing falls back to following the phone.
+        init(stored: String?) { self = stored.flatMap(Appearance.init(rawValue:)) ?? .system }
+    }
+
     let ble = DiffuserController()
     let wifi = WiFiController()
 
     var mode: Mode {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "route.mode"); evaluate() }
+    }
+    var appearance: Appearance {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.storageKey) }
     }
     private(set) var route: Route = .bluetooth
     #if DEBUG
@@ -29,6 +45,7 @@ final class AppModel {
 
     init() {
         mode = Mode(rawValue: UserDefaults.standard.string(forKey: "route.mode") ?? "") ?? .automatic
+        appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.storageKey))
         #if DEBUG
         // Simulator testing only: broker details come from a private file in the app's own folder, read once and deleted.
         let args = ProcessInfo.processInfo.arguments

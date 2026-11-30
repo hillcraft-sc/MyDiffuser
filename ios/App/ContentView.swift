@@ -18,8 +18,10 @@ struct ContentView: View {
         TabView(selection: $tab) {
             controlTab.tabItem { Label("Control", systemImage: "switch.2") }.tag(Tab.control)
             ScheduleTab(model: model).tabItem { Label("Schedule", systemImage: "calendar") }.tag(Tab.schedule)
-            NavigationStack { WiFiSettingsView(wifi: model.wifi) }.tabItem { Label("Wi-Fi", systemImage: "wifi") }.tag(Tab.settings)
+            NavigationStack { WiFiSettingsView(wifi: model.wifi, appearance: Bindable(model).appearance) }
+                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
         }
+        .preferredColorScheme(model.appearance.colorScheme)
     }
 
     private var controlTab: some View {

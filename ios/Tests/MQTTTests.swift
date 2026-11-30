@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import AromaClone
 
@@ -79,5 +80,29 @@ final class ScheduleTopicTests: XCTestCase {
         XCTAssertEqual(AromaTopics.scheduleSet(mac: "9c04"), "aroma/9c04/schedule/set")
         XCTAssertEqual(AromaTopics.scheduleRefresh(mac: "9c04"), "aroma/9c04/schedule/refresh")
         XCTAssertTrue(AromaTopics.subscriptions.contains("aroma/+/schedule/day/+"))
+    }
+}
+
+final class AppearanceTests: XCTestCase {
+    func testStoredValuesMapToTheRightChoice() {
+        XCTAssertEqual(AppModel.Appearance(stored: "dark"), .dark)
+        XCTAssertEqual(AppModel.Appearance(stored: "light"), .light)
+        XCTAssertEqual(AppModel.Appearance(stored: "system"), .system)
+    }
+
+    func testMissingOrUnreadableValuesFollowThePhone() {
+        XCTAssertEqual(AppModel.Appearance(stored: nil), .system)
+        XCTAssertEqual(AppModel.Appearance(stored: ""), .system)
+        XCTAssertEqual(AppModel.Appearance(stored: "sepia"), .system)
+    }
+
+    func testOnlySystemLeavesTheColorSchemeToThePhone() {
+        XCTAssertNil(AppModel.Appearance.system.colorScheme)
+        XCTAssertEqual(AppModel.Appearance.light.colorScheme, .light)
+        XCTAssertEqual(AppModel.Appearance.dark.colorScheme, .dark)
+    }
+
+    func testEveryChoiceHasADistinctTitle() {
+        XCTAssertEqual(AppModel.Appearance.allCases.map(\.title), ["System", "Light", "Dark"])
     }
 }

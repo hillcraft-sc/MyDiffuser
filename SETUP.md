@@ -121,7 +121,7 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 1. Install Xcode (iOS 17 or newer on the phone) and `brew install xcodegen`.
 2. `cd ios && xcodegen generate`, open `AromaClone.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
-3. Tap the gear icon: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
+3. Open the **Settings** tab: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
 4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both.
 5. The **Schedule** tab shows your schedules as cards, like alarms: a time range, the days it runs on, and how it sprays (spray for, then rest for). Tap a card
    to change it, tap **+** to add one, swipe to delete. If several days have the same times, they appear as one card with those days filled in. It works over

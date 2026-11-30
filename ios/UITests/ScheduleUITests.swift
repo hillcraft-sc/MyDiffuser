@@ -137,4 +137,47 @@ final class ScheduleUITests: XCTestCase {
         sleep(3)
         XCTAssertEqual(cardCount, 3, "saving an edit must not duplicate the schedule: the demo week has exactly three")
     }
+
+    // MARK: Appearance
+
+    /// Average brightness (0 dark ... 1 light) of a strip of plain background near the middle of the screen.
+    private func screenBrightness() -> Double {
+        guard let image = app.screenshot().image.cgImage else { return -1 }
+        let w = image.width, h = image.height
+        let strip = image.cropping(to: CGRect(x: 0, y: h * 3 / 4, width: w, height: h / 20)) ?? image
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+        ctx.interpolationQuality = .medium
+        ctx.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Double(pixel[0]) + Double(pixel[1]) + Double(pixel[2])) / (3 * 255)
+    }
+
+    private func chooseAppearance(_ name: String) {
+        let button = app.buttons[name]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(name) choice in Settings")
+        button.tap()
+        sleep(1)
+    }
+
+    /// The choice must win over the phone's own setting, in the tabs and in the editor sheet, and it must survive a relaunch.
+    func testAppearanceChoiceOverridesTheSystemAndIsRemembered() {
+        launch(live: false, extra: [])
+        app.tabBars.buttons["Settings"].tap()
+        chooseAppearance("Light"); snap("appearance-light")
+        XCTAssertGreaterThan(screenBrightness(), 0.6, "Light should give a light screen whatever the phone is set to")
+        chooseAppearance("Dark"); snap("appearance-dark")
+        XCTAssertLessThan(screenBrightness(), 0.3, "Dark should give a dark screen whatever the phone is set to")
+
+        app.tabBars.buttons["Schedule"].tap()
+        openFirstCard(); sleep(1); snap("appearance-dark-editor")
+        XCTAssertLessThan(screenBrightness(), 0.3, "the schedule editor sheet must follow the choice too")
+        app.buttons["Cancel"].tap()
+
+        app.terminate(); launch(live: false, extra: [])
+        app.tabBars.buttons["Settings"].tap(); sleep(1)
+        XCTAssertLessThan(screenBrightness(), 0.3, "the choice should still be Dark after relaunching")
+
+        chooseAppearance("System")                                        // leave the simulator as we found it
+    }
 }

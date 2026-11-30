@@ -2,7 +2,7 @@
 
 SwiftUI app that controls the diffuser over Bluetooth (turn the diffuser and fan on and off, show the spray/pause times).
 It can also control the diffuser over Wi-Fi: it talks MQTT to your broker using the topics the Home Assistant bridge publishes (`bridge/`).
-In Auto mode it uses Wi-Fi when that works and falls back to Bluetooth. The Schedule tab (alarm-style cards: times, days, spray and rest) works on either route.
+In Auto mode it uses Wi-Fi when that works and falls back to Bluetooth. The Schedule tab (alarm-style cards: times, days, spray and rest) works on either route. The Settings tab holds the broker login and an Appearance choice (System, Light or Dark; System follows the phone).
 
 Generate the project with `xcodegen generate`, then open `AromaClone.xcodeproj`, set your own Team under Signing, and run on an iPhone
 (Bluetooth does not work in the simulator). Run the tests with the `AromaClone` scheme.
