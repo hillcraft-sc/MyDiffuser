@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" alt="MyDiffuser app icon" width="110" align="right">
+
 # MyDiffuser
 
 **Local control for Aromadd and Aroma-Link diffusers.** No vendor cloud, no account.

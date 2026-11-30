@@ -85,7 +85,7 @@ struct WiFiSettingsView: View {
         case .notConfigured: Label("Not set up", systemImage: "wifi.slash").foregroundStyle(.secondary)
         case .connecting: Label("Connecting to the broker…", systemImage: "arrow.triangle.2.circlepath")
         case .connected:
-            Label("Connected to the broker", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label("Connected to the broker", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.accent)
             Text(wifi.hasDevice ? (wifi.isOnline ? "The diffuser is online." : "The diffuser is offline.") : "Waiting for the diffuser to appear…")
                 .font(.footnote).foregroundStyle(.secondary)
         case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)

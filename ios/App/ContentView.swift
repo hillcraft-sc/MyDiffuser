@@ -23,6 +23,7 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
         }
         .preferredColorScheme(model.appearance.colorScheme)
+        .tint(Brand.accent)                                                   // buttons, tab selection, sliders and the toggles (which iOS makes green otherwise)
         .onOpenURL { url in
             if let link = SetupLink(url: url) { pendingSetup = link }          // never logged: it may hold the password
         }
@@ -80,7 +81,7 @@ struct ContentView: View {
             case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             case .needsTrust: Button { tab = .settings } label: { Label("Confirm the broker's certificate", systemImage: "lock.trianglebadge.exclamationmark") }
             case .connected:
-                if model.wifi.isOnline { Label("Connected over Wi-Fi", systemImage: "wifi").foregroundStyle(.green) }
+                if model.wifi.isOnline { Label("Connected over Wi-Fi", systemImage: "wifi").foregroundStyle(Brand.accent) }
                 else { Label(model.wifi.hasDevice ? "The diffuser is offline on Wi-Fi" : "Waiting for the diffuser…", systemImage: "wifi.exclamationmark").foregroundStyle(.orange) }
             }
         case .bluetooth:
@@ -89,7 +90,7 @@ struct ContentView: View {
             case .idle, .scanning: Label("Looking for your diffuser over Bluetooth…", systemImage: "dot.radiowaves.left.and.right")
             case .connecting(let name): Label("Connecting to \(name)…", systemImage: "arrow.triangle.2.circlepath")
             case .connected(let name):
-                Label("Connected to \(name) over Bluetooth", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label("Connected to \(name) over Bluetooth", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.accent)
                 if let signal = model.ble.signal { signalRow(signal) }
             }
             if model.mode == .automatic && !model.wifi.isConfigured {
@@ -144,7 +145,7 @@ struct ContentView: View {
                         let line = model.cycleSummary(at: context.date) ?? cycle
                         HStack(alignment: .firstTextBaseline) {
                             Label(line.title, systemImage: line.title == "Spraying" ? "drop.fill" : "drop.circle")
-                                .foregroundStyle(["Now", "Spraying"].contains(line.title) ? .blue : .primary)
+                                .foregroundStyle(["Now", "Spraying"].contains(line.title) ? Brand.accent : .primary)
                             Spacer()
                             Text(line.detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                         }

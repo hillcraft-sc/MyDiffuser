@@ -12,8 +12,8 @@ struct DayChips: View {
                 let circle = Text(WeekSchedule.dayInitials[day])
                     .font(.footnote.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .foregroundStyle(on ? Color.white : Color.primary)
-                    .background(on ? Color.accentColor : Color.clear, in: Circle())
+                    .foregroundStyle(on ? Brand.onAccent : Color.primary)
+                    .background(on ? Brand.accent : Color.clear, in: Circle())
                     .overlay(Circle().strokeBorder(on ? Color.clear : Color.secondary.opacity(0.5), lineWidth: 1))
                 if let onToggle {
                     Button { onToggle(day) } label: { circle }

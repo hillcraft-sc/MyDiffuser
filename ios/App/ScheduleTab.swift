@@ -110,7 +110,7 @@ struct ScheduleTab: View {
         Section {
             if model.isReachable, live != nil {
                 Label("Up to date, using \(model.route == .wifi ? "Wi-Fi" : "Bluetooth")", systemImage: model.route == .wifi ? "wifi" : "dot.radiowaves.left.and.right")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Brand.accent)
             } else if model.isReachable {
                 HStack { ProgressView(); Text(model.scheduleSource.waitingHint).foregroundStyle(.secondary) }
             } else {
@@ -126,7 +126,7 @@ struct ScheduleTab: View {
         case .saving(let step, let total):
             Section { HStack { ProgressView(); Text(total > 1 ? "Saving and checking with the diffuser… (\(step) of \(total))" : "Saving and checking with the diffuser…") } }
         case .saved:
-            Section { Label("Saved. The diffuser confirmed it.", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            Section { Label("Saved. The diffuser confirmed it.", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.accent) }
         case .failed(let message):
             Section { Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
         }
