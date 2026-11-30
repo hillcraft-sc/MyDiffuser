@@ -2,7 +2,7 @@
 
 <h1 align="center">MyDiffuser</h1>
 
-<p align="center">Local control for Aromadd and Aroma-Link diffusers.** No vendor cloud, no account.</p>
+<p align="center">Local control for Aromadd and Aroma-Link diffusers. No vendor cloud and no account needed.</p>
 
 A local replacement for the Aroma-Link / Aromadd apps that come with Wi-Fi + Bluetooth scent diffusers. The vendor's apps often cannot get the
 diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks to the diffuser directly, so it keeps working on your own network.
