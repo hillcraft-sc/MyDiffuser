@@ -119,7 +119,8 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 ## Step 3: the iPhone app
 
 1. Install Xcode (iOS 17 or newer on the phone) and `brew install xcodegen`.
-2. `cd ios && xcodegen generate`, open `MyDiffuser.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
+2. `cd ios && ./generate.sh`, open `MyDiffuser.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
+   The Xcode project is generated, so a Team chosen in Xcode is lost each time it is regenerated. To keep yours, put your Team ID (10 characters; developer.apple.com > Account > Membership details shows it) in a one-line file `ios/team.local.txt` (git ignores it), or set `DEVELOPMENT_TEAM` in your environment; `generate.sh` then fills it in every time.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
 3. Open the **Settings** tab: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
    **More phones in the house:** once one phone works, open its **Settings** and find **Set up another phone**. It shows a QR code and a link with the broker address, port, encryption setting

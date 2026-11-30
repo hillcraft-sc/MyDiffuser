@@ -13,7 +13,7 @@ secrets.*
 .DS_Store
 __pycache__/
 
-# iOS: the Xcode project is generated from ios/project.yml (run `xcodegen generate`)
+# iOS: the Xcode project is generated from ios/project.yml (run `ios/generate.sh`); your Apple Team ID goes in ios/team.local.txt, which the `*.local.*` rule above keeps out of git
 ios/*.xcodeproj/
 xcuserdata/
 DerivedData/
