@@ -1,3 +1,4 @@
+import CoreImage
 import XCTest
 
 /// Taps through the schedule screens the way a person would, and checks nothing disappears and the app never resets.
@@ -207,5 +208,85 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertLessThan(screenBrightness(), 0.3, "the choice should still be Dark after relaunching")
 
         chooseAppearance("System")                                        // leave the simulator as we found it
+    }
+
+    // MARK: Cycle in effect, and sharing the setup
+
+    func testTheControlScreenShowsTheCycleInEffectOrTheNextOne() {
+        app.launchArguments = ["-demo", "-tab", "control"]
+        app.launch()
+        let line = app.staticTexts.matching(NSPredicate(format: "label == 'Spraying' OR label == 'Resting' OR label == 'Now' OR label == 'Next'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 15), "the Control screen should say what the schedule does now or next")
+        snap("control-cycle")
+    }
+
+    private func writeDebugBroker(_ json: [String: String]) throws -> String {
+        let path = NSTemporaryDirectory() + "setup-ui-test-\(UUID().uuidString.prefix(6)).json"
+        try JSONSerialization.data(withJSONObject: json).write(to: URL(fileURLWithPath: path))
+        return path
+    }
+
+    /// Reads the QR code on the current screen and returns the link it holds.
+    private func linkInTheScreenshot() -> SetupLinkProbe? {
+        guard let image = CIImage(image: app.screenshot().image),
+              let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]),
+              let text = (detector.features(in: image).first as? CIQRCodeFeature)?.messageString,
+              let comps = URLComponents(string: text), comps.scheme == "mydiffuser", comps.host == "setup" else { return nil }
+        let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        return SetupLinkProbe(items: items)
+    }
+    struct SetupLinkProbe { let items: [String: String] }
+
+    func testTheShareCodeHoldsThePasswordOnlyWhenAsked() throws {
+        let file = try writeDebugBroker(["host": "127.0.0.1", "user": "diffuser", "password": "s3cret&pw"])
+        app.launchArguments = ["-tab", "settings", "-resetWiFiSettings", "-debugBrokerFile", file]
+        app.launch()
+        let qr = app.images["QR code with the broker settings"]
+        for _ in 0..<5 where !qr.exists { app.swipeUp() }
+        let found = qr.waitForExistence(timeout: 10)
+        if !found { snap("share-missing"); try? app.debugDescription.write(toFile: shots + "/share-tree.txt", atomically: true, encoding: .utf8) }
+        XCTAssertTrue(found, "a configured phone should offer a QR code for setting up another one")
+        let shareLink = app.descendants(matching: .any)["Share link"]
+        for _ in 0..<3 where !shareLink.exists { app.swipeUp() }
+        XCTAssertTrue(shareLink.waitForExistence(timeout: 5), "there should be a way to send the link as well as the code")
+
+        guard let plain = linkInTheScreenshot() else { return XCTFail("could not read the QR code") }
+        XCTAssertEqual(plain.items["host"], "127.0.0.1"); XCTAssertEqual(plain.items["user"], "diffuser"); XCTAssertEqual(plain.items["tls"], "0")
+        XCTAssertNil(plain.items["pw"], "the password must not be in the code unless the switch is on")
+        snap("share-no-password")
+
+        let toggle = app.switches["Include the password"]
+        for _ in 0..<5 where !toggle.isHittable { app.swipeDown() }
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()        // the knob is at the right end of the row
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Anyone who scans'")).firstMatch.waitForExistence(timeout: 5), "turning it on should warn")
+        for _ in 0..<5 where !qr.isHittable { app.swipeUp() }
+        sleep(1)
+        guard let withPassword = linkInTheScreenshot() else { return XCTFail("could not read the QR code with the password on") }
+        XCTAssertEqual(withPassword.items["pw"]?.removingPercentEncoding, "s3cret&pw", "the password, including its odd characters, must survive the code")
+        snap("share-with-password")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()        // leave things tidy
+    }
+
+    func testOpeningASetupLinkAsksBeforeChangingAnything() throws {
+        app.launchArguments = ["-demo", "-resetWiFiSettings"]
+        app.launch()
+        app.open(URL(string: "mydiffuser://setup?v=1&host=mqtt.example.com&port=8883&tls=1&user=diffuser")!)
+        XCTAssertTrue(app.navigationBars["Set up with these settings?"].waitForExistence(timeout: 10), "a setup link should open a confirmation, not apply silently")
+        XCTAssertTrue(app.staticTexts["mqtt.example.com"].exists, "it must show the broker the link points at")
+        snap("setup-link-sheet")
+        let save = app.buttons["Save and connect"]
+        XCTAssertFalse(save.isEnabled, "a link without a password must not be saveable until one is entered")
+        app.secureTextFields["Password"].tap()
+        app.secureTextFields["Password"].typeText("pw")
+        XCTAssertTrue(save.isEnabled, "once a password is entered it can be saved")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Set up with these settings?"].waitForNonExistence(timeout: 5), "Cancel should close it")
+    }
+
+    func testABrokenSetupLinkIsIgnored() {
+        app.launchArguments = ["-demo", "-resetWiFiSettings"]
+        app.launch()
+        app.open(URL(string: "mydiffuser://setup?v=1&host=evil.example%2F%40good.example&tls=0&user=u")!)
+        XCTAssertFalse(app.navigationBars["Set up with these settings?"].waitForExistence(timeout: 3), "a link with a tricky address must be ignored")
     }
 }

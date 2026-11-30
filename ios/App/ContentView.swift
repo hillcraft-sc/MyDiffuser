@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @State private var model = AppModel()
     @State private var tab = Self.launchTab
+    @State private var pendingSetup: SetupLink?
 
     private static var launchTab: Tab {
         #if DEBUG
@@ -22,6 +23,15 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
         }
         .preferredColorScheme(model.appearance.colorScheme)
+        .onOpenURL { url in
+            if let link = SetupLink(url: url) { pendingSetup = link }          // never logged: it may hold the password
+        }
+        .sheet(item: $pendingSetup) { link in
+            SetupLinkSheet(link: link, wifi: model.wifi) { saved in
+                pendingSetup = nil
+                if saved { tab = .settings }
+            }
+        }
     }
 
     private var controlTab: some View {
@@ -33,6 +43,7 @@ struct ContentView: View {
                 else if model.route == .bluetooth { devicesSection }
             }
             .navigationTitle("Diffuser")
+            .task { await model.keepWatchingCycle() }                 // while this screen is open on Wi-Fi, keep the live spray/rest phase coming
         }
     }
 
@@ -126,6 +137,19 @@ struct ContentView: View {
                           isOn: Binding(get: { model.status.diffuserOn ?? false }, set: { model.setDiffuser($0) }))
                 switchRow("Fan", systemImage: "fan.fill", known: model.status.fanOn != nil,
                           isOn: Binding(get: { model.status.fanOn ?? false }, set: { model.setFan($0) }))
+            }
+            if let cycle = model.cycleSummary {
+                Section {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let line = model.cycleSummary(at: context.date) ?? cycle
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(line.title, systemImage: line.title == "Spraying" ? "drop.fill" : "drop.circle")
+                                .foregroundStyle(["Now", "Spraying"].contains(line.title) ? .blue : .primary)
+                            Spacer()
+                            Text(line.detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
             }
             if let today = model.todaySummary {
                 Section {

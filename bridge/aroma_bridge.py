@@ -78,6 +78,7 @@ class Device:
         self.sock, self.cid, self.mac = sock, cid, cid[-12:].lower()
         self.lock = threading.Lock(); self.counter = 0; self.state = {}
         self.last_rx = time.time(); self.silent = False; self.retries = 0; self.schedule = {}
+        self.watch_until = 0.0
     def send(self, cmd, param, data=b''):
         with self.lock:
             self.counter = (self.counter + 1) & 0xFFFF
@@ -96,6 +97,18 @@ class Device:
                 try: self.send('R', 0x15, bytes([1 << wifi_bit(d), 0x1F]))   # the diffuser's day bit, then 0x1F exactly as the vendor app sends it
                 except OSError: return
                 time.sleep(0.8)
+        threading.Thread(target=run, daemon=True).start()
+    def watch_status(self, seconds):
+        """Read the status block (R 25) once a second for `seconds` seconds; on_bus publishes each reply. Asking again extends the time.
+        Only on request, so the diffuser is not polled all day."""
+        running = time.time() < self.watch_until
+        self.watch_until = time.time() + seconds
+        if running: return
+        def run():
+            while time.time() < self.watch_until:
+                try: self.send('R', 0x25)
+                except OSError: return
+                time.sleep(1.0)
         threading.Thread(target=run, daemon=True).start()
     def refresh(self):
         for p in SWITCHES.values():
@@ -140,8 +153,28 @@ def on_schedule(dev, data):
             publish(f"aroma/{dev.mac}/schedule/day/{d}", block.hex())
     log(f"{dev.mac} schedule updated for days {days} (Mon=0)")
 
+def parse_watch_seconds(payload, default=30, limit=300):
+    """The payload of aroma/<mac>/status/watch: how many seconds to watch (empty or unreadable: the default; never more than `limit`)."""
+    try: seconds = int(payload.decode().strip())
+    except (ValueError, UnicodeDecodeError): return default
+    return max(1, min(limit, seconds))
+
+def decode_cycle(data):
+    """The spray/rest phase from a status block (R 25): 8 bytes of clock, then a 15-byte block. Observed on a real diffuser over 240 readings:
+    block[1] = running, block[2] = phase (1 spraying, 2 resting), block[4] = seconds left in the spray (the full spray time while resting),
+    block[6] = seconds left in the rest (the full rest time while spraying). Returns None for a block of any other size."""
+    if len(data) != 23: return None
+    running, phase, spray_left, rest_left = data[9], data[10], data[12], data[14]
+    if not running or phase not in (1, 2): return {"phase": "idle"}
+    return {"phase": "spray" if phase == 1 else "rest", "left": spray_left if phase == 1 else rest_left}
+
 def on_bus(dev, m):
     if m['to_server'] is False: return
+    if m['cmd'] in ('R', 'S') and m['param'] == 0x25 and m['data']:
+        publish(f"aroma/{dev.mac}/status/raw", m['data'].hex(), retain=False)
+        cycle = decode_cycle(m['data'])
+        if cycle: publish(f"aroma/{dev.mac}/cycle", json.dumps(cycle), retain=False)
+        return
     if m['cmd'] in ('R', 'S') and m['param'] == 0x15 and len(m['data']) == 46:
         on_schedule(dev, m['data']); return
     if m['cmd'] in ('R', 'S') and m['param'] in (0x10, 0x11) and m['data']:
@@ -194,7 +227,7 @@ def handle_device(sock, addr):
 
 # ---------- Home Assistant side ----------
 def on_connect(client, userdata, flags, rc, props=None):
-    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1), ("aroma/+/schedule/refresh", 1)])
+    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1), ("aroma/+/schedule/refresh", 1), ("aroma/+/status/watch", 1)])
     client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
     for d in DEVICES.values(): discovery(d)
 
@@ -206,6 +239,11 @@ def on_message(client, userdata, msg):
             if dev: dev.send_sys(bytes.fromhex(msg.payload.decode().strip()))
             else: log(f"activate ignored: {parts[1]} is not connected")
         except ValueError: log("activate ignored: payload is not valid hex")
+        return
+    if len(parts) == 4 and parts[2] == 'status' and parts[3] == 'watch':
+        dev = DEVICES.get(parts[1])
+        if dev: dev.watch_status(parse_watch_seconds(msg.payload))
+        else: log(f"status watch ignored: {parts[1]} is not connected")
         return
     if len(parts) == 4 and parts[2] == 'schedule' and parts[3] in ('set', 'refresh'):
         handle_schedule_command(parts[1], parts[3], msg.payload); return

@@ -18,6 +18,9 @@ targets:
         CFBundleDisplayName: MyDiffuser
         UILaunchScreen: {}
         NSBluetoothAlwaysUsageDescription: Connects to your scent diffuser over Bluetooth to turn it on and off.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.hillcraft.MyDiffuser.setup
+            CFBundleURLSchemes: [mydiffuser]
         NSLocalNetworkUsageDescription: Connects to the MQTT broker on your home network to control the diffuser over Wi-Fi.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

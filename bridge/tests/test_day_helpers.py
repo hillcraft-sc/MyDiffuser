@@ -67,5 +67,43 @@ class BrokerTlsOption(unittest.TestCase):
     def test_false_means_off(self):
         self.assertFalse(self.cfg(HA_MQTT_HOST="broker", HA_MQTT_TLS="False")['tls'])
 
+class StatusWatch(unittest.TestCase):
+    def test_seconds_are_read_and_limited(self):
+        self.assertEqual(b.parse_watch_seconds(b"45"), 45)
+        self.assertEqual(b.parse_watch_seconds(b" 10 \n"), 10)
+        self.assertEqual(b.parse_watch_seconds(b"99999"), 300, "a mistake cannot keep the diffuser polled for hours")
+        self.assertEqual(b.parse_watch_seconds(b"0"), 1)
+        self.assertEqual(b.parse_watch_seconds(b"-5"), 1)
+
+    def test_empty_or_unreadable_uses_the_default(self):
+        for payload in (b"", b"soon", b"\xff\xfe"): self.assertEqual(b.parse_watch_seconds(payload), 30)
+
+# Real status blocks from a diffuser set to 15 s spray / 2 min rest (8 bytes of clock + a 15-byte block), read once a second.
+SPRAYING_6_LEFT = bytes.fromhex("07ea0b1e09222701000101000600780800130001000000")
+SPRAY_1_LEFT = bytes.fromhex("07ea0b1e09222b01000101000100780800130001000000")
+REST_STARTS = bytes.fromhex("07ea0b1e09222c01000102000f00780800130001000000")
+RESTING_5_LEFT = bytes.fromhex("07ea0b1e09242801000102000f00050800130001000000")
+SPRAY_STARTS = bytes.fromhex("07ea0b1e09242d01000101000f00780800130001000000")
+
+class CycleDecoding(unittest.TestCase):
+    def test_spraying_shows_the_seconds_left_in_the_spray(self):
+        self.assertEqual(b.decode_cycle(SPRAYING_6_LEFT), {"phase": "spray", "left": 6})
+        self.assertEqual(b.decode_cycle(SPRAY_STARTS), {"phase": "spray", "left": 15})
+        self.assertEqual(b.decode_cycle(SPRAY_1_LEFT), {"phase": "spray", "left": 1})
+
+    def test_resting_shows_the_seconds_left_in_the_rest(self):
+        self.assertEqual(b.decode_cycle(REST_STARTS), {"phase": "rest", "left": 120})
+        self.assertEqual(b.decode_cycle(RESTING_5_LEFT), {"phase": "rest", "left": 5})
+
+    def test_a_diffuser_that_is_not_running_is_idle(self):
+        off = bytearray(SPRAYING_6_LEFT); off[9] = 0
+        self.assertEqual(b.decode_cycle(bytes(off)), {"phase": "idle"})
+        unknown = bytearray(SPRAYING_6_LEFT); unknown[10] = 7
+        self.assertEqual(b.decode_cycle(bytes(unknown)), {"phase": "idle"}, "an unknown phase value must not be guessed")
+
+    def test_a_block_of_the_wrong_size_is_not_decoded(self):
+        self.assertIsNone(b.decode_cycle(SPRAYING_6_LEFT[:-1]))
+        self.assertIsNone(b.decode_cycle(b""))
+
 if __name__ == "__main__":
     unittest.main()

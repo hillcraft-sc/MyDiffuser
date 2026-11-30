@@ -122,8 +122,11 @@ Handshake / the "hang up" mystery:
   (R 25) and a fan write (W 11) immediately. tools/aroma_bus.py builds/decodes the messages (matches the captured bytes exactly).
 - W 11 = FAN (data 01 on / 00 off). Verified: after "@bus W 11 00" the Bluetooth read (52 03) reported OFF; "W 11 01" restored ON.
 - W 10 = diffuser main switch (data 01 on / 00 off): INFERRED from the status block going to zeros; not yet tested directly.
-- R 25 status (23 bytes) = clock (year BE16, month, day, hour, min, sec, weekday) + 15 bytes: [0]=?, [1]=running, [2]=phase, [3]=?,
-  then a countdown/work value, the pause value, the first slot's start/end hours, and flags. Exact fields still to map.
+- R 25 status (23 bytes) = clock (year BE16, month, day, hour, min, sec, weekday) + a 15-byte block. MAPPED (2026-11-30, 240 readings at 1 Hz over
+  two spray/rest cycles of a 15 s / 120 s schedule, over Wi-Fi; over Bluetooth the diffuser answers this read with NACK):
+  block[1] = running (1), block[2] = phase (1 = spraying, 2 = resting), block[4] = seconds left in the spray (counts 15..1; shows the full spray time
+  while resting), block[6] = seconds left in the rest (counts 120..1; shows the full rest time while spraying), block[7..11] = the window in effect
+  (start h, m, end h, m, flag). Not yet observed: what the block holds with the diffuser switched off, or outside the window.
 - Schedule: R 15 data <daymask> 1F  /  W 15 data <daymask> + 5 slots x 9 bytes. daymask bits 0x01..0x40 = one weekday each, 0x7F = all.
   Slot = start hh, mm | end hh, mm | flags (0x11 = enabled, 0x10 = disabled) | work seconds BE16 | pause seconds BE16.
 - The device announces itself on q/2/d/<cid>/sys right after connecting (firmware strings, model).

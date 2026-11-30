@@ -108,10 +108,11 @@ enum MQTT {
 
 /// The topics the Home Assistant bridge uses (see bridge/aroma_bridge.py).
 enum AromaTopics {
-    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state", "aroma/+/schedule/day/+"]
+    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state", "aroma/+/schedule/day/+", "aroma/+/cycle"]
     static func command(mac: String, switchName: String) -> String { "aroma/\(mac)/\(switchName)/set" }
     static func scheduleSet(mac: String) -> String { "aroma/\(mac)/schedule/set" }
     static func scheduleRefresh(mac: String) -> String { "aroma/\(mac)/schedule/refresh" }
+    static func statusWatch(mac: String) -> String { "aroma/\(mac)/status/watch" }
 
     /// "<day mask as 2 hex digits>:<the day's 45 bytes as 90 hex digits>", the form the bridge expects.
     static func scheduleSetPayload(dayMask: UInt8, day: DaySchedule) -> String {
@@ -123,6 +124,7 @@ enum AromaTopics {
         case diffuser(mac: String, on: Bool)
         case fan(mac: String, on: Bool)
         case scheduleDay(mac: String, day: Int, schedule: DaySchedule)
+        case cycle(mac: String, payload: Data)
     }
 
     /// Turns "aroma/<mac>/fan/state" + "ON" into a typed message; anything else is ignored.
@@ -138,6 +140,7 @@ enum AromaTopics {
         switch (parts.count, parts[2]) {
         case (3, "availability"): return .availability(mac: mac, online: text == "online")
         case (4, "diffuser") where parts[3] == "state": return text == "ON" || text == "OFF" ? .diffuser(mac: mac, on: text == "ON") : nil
+        case (3, "cycle"): return .cycle(mac: mac, payload: payload)
         case (4, "fan") where parts[3] == "state": return text == "ON" || text == "OFF" ? .fan(mac: mac, on: text == "ON") : nil
         default: return nil
         }

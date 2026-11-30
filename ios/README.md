@@ -2,7 +2,7 @@
 
 SwiftUI app that controls the diffuser over Bluetooth (turn the diffuser and fan on and off, show the spray/pause times).
 It can also control the diffuser over Wi-Fi: it talks MQTT to your broker using the topics the Home Assistant bridge publishes (`bridge/`).
-In Auto mode it uses Wi-Fi when that works and falls back to Bluetooth. The Schedule tab (alarm-style cards: times, days, spray and rest) works on either route. The Settings tab holds the broker login and an Appearance choice (System, Light or Dark; System follows the phone).
+In Auto mode it uses Wi-Fi when that works and falls back to Bluetooth. The Schedule tab (alarm-style cards: times, days, spray and rest) works on either route. The Control tab shows the cycle in effect now (or the next one) from the schedule, and on Wi-Fi the live phase ("Spraying, 7 s left", "Resting, sprays again in 1:20") while the screen is open, which needs bridge 0.1.13 or newer. The Settings tab holds the broker login, **Set up another phone** (a QR code and `mydiffuser://setup?...` link; the password is included only if you switch that on, and a link is never applied without a confirmation screen), and an Appearance choice (System, Light or Dark; System follows the phone).
 
 Generate the project with `xcodegen generate`, then open `MyDiffuser.xcodeproj`, set your own Team under Signing, and run on an iPhone
 (Bluetooth does not work in the simulator). Run the tests with the `MyDiffuser` scheme.

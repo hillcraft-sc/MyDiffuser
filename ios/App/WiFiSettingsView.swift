@@ -11,6 +11,7 @@ struct WiFiSettingsView: View {
     @State private var password = ""
     @State private var useTLS = false
     @State private var loaded = false
+    @State private var includePassword = false
 
     var body: some View {
         Form {
@@ -39,6 +40,8 @@ struct WiFiSettingsView: View {
             }
 
             Section("Status") { statusRow }
+
+            if let link = wifi.setupLink(includePassword: includePassword) { shareSection(link) }
 
             if useTLS, let pinned = wifi.pinnedFingerprint {
                 Section {
@@ -87,6 +90,26 @@ struct WiFiSettingsView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         case .needsTrust: Label("Waiting for you to confirm the certificate (at the top)", systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.orange)
+        }
+    }
+
+    /// A QR code and link for setting up another phone with these broker settings.
+    private func shareSection(_ link: SetupLink) -> some View {
+        Section {
+            Toggle("Include the password", isOn: $includePassword)
+            if includePassword {
+                Label("Anyone who scans this code or gets this link gets the password. Share it only with people in your home, and do not post a screenshot.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+            if let image = QRCode.image(for: link.url.absoluteString) {
+                Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+                    .frame(maxWidth: 240).frame(maxWidth: .infinity)
+                    .accessibilityLabel("QR code with the broker settings")
+            }
+            ShareLink(item: link.url) { Label("Share link", systemImage: "square.and.arrow.up") }
+        } header: { Text("Set up another phone") } footer: {
+            Text("On the other iPhone, point the Camera at this code and tap the banner. It opens this app with these settings for you to confirm."
+                 + (includePassword ? "" : " The password is not included: they enter it themselves."))
         }
     }
 

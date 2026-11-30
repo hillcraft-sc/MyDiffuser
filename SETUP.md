@@ -122,6 +122,11 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 2. `cd ios && xcodegen generate`, open `MyDiffuser.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
 3. Open the **Settings** tab: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
+   **More phones in the house:** once one phone works, open its **Settings** and find **Set up another phone**. It shows a QR code and a link with the broker address, port, encryption setting
+   and username (and the trusted certificate, if you made one yourself). On the other iPhone, point the Camera at the code and tap the banner; the app opens a screen listing exactly what it would set, and you
+   confirm. By default the password is **not** included, so the other person types it. A switch, **Include the password**, adds it for convenience: then anyone who scans the code or gets the link has the
+   password, so use it only for people in your home and never post a screenshot. The app has to be installed on that phone first.
+   On the Control screen, over Wi-Fi, a line shows where the diffuser is in its cycle ("Spraying, 7 s left" or "Resting, sprays again in 1:20"). Over Bluetooth it shows the cycle the schedule has in effect instead, because the diffuser does not give out its live phase over Bluetooth. The live line needs the bridge add-on at version 0.1.13 or newer.
 4. Leave the mode on **Auto**: it uses Wi-Fi when the diffuser is reachable through your broker and falls back to Bluetooth. Switches work in both.
 5. The **Schedule** tab shows your schedules as cards, like alarms: a time range, the days it runs on, and how it sprays (spray for, then rest for). Tap a card
    to change it, tap **+** to add one, swipe to delete. If several days have the same times, they appear as one card with those days filled in. It works over
@@ -218,7 +223,7 @@ Let's Encrypt checks that you own a name by having a tool add a temporary DNS re
          addon: core_mosquitto
    ```
    Home Assistant's trace for the second one will say "Condition did not pass" on any day but Sunday: that is correct, not an error.
-7. **On every phone**, open the app's **Settings**: broker address `mqtt.example.com` (the name, not the IP address), switch on **Encrypt the connection (TLS)**, enter the broker login, and tap
+7. **On every phone**, open the app's **Settings** (or use **Set up another phone** from a phone that already works, see Step 3): broker address `mqtt.example.com` (the name, not the IP address), switch on **Encrypt the connection (TLS)**, enter the broker login, and tap
    **Save and connect**. It should connect with no fingerprint prompt. If a phone says it cannot reach the broker, that phone is probably not using your home DNS (check Private Relay,
    a custom DNS setting or a VPN), so the name does not resolve.
 

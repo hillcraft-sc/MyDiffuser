@@ -126,6 +126,41 @@ final class AppModel {
         }
     }
 
+    /// What the schedule says about now, for the Control tab: the cycle in effect, or the next one. nil while no schedule is known.
+    var cycleSummary: (title: String, detail: String)? { cycleSummary(at: Date()) }
+
+    func cycleSummary(at date: Date) -> (title: String, detail: String)? {
+        guard let week = scheduleSource.weekSchedule ?? ScheduleCache.load() else { return nil }
+        if status.diffuserOn == false { return ("Off", "The diffuser is switched off") }
+        let inEffect = CycleStatus.current(week: week, now: date)
+        // The live phase is shown only when the diffuser reports it just now AND the schedule says a window is open; anything else falls back to the schedule.
+        let live = liveCycle(at: date)
+        #if DEBUG
+        if demo != nil, let live, let line = live.display(at: date) { return line }          // the demo has no real clock to agree with
+        #endif
+        return LiveCycle.headline(live: live, schedule: inEffect, now: date) ?? inEffect.display(today: WeekSchedule.todayIndex(date))
+    }
+
+    /// The live spray/rest phase. Wi-Fi only: over Bluetooth the diffuser refuses the status read, so there is none.
+    func liveCycle(at date: Date) -> LiveCycle? {
+        #if DEBUG
+        if demo != nil {                                              // a pretend 15 s spray / 2 min rest, so the screen can be tested
+            let t = Int(date.timeIntervalSince1970) % 135
+            return t < 15 ? LiveCycle(phase: .spray, left: 15 - t, receivedAt: date) : LiveCycle(phase: .rest, left: 135 - t, receivedAt: date)
+        }
+        #endif
+        guard route == .wifi else { return nil }
+        return wifi.liveCycle(at: date)
+    }
+
+    /// Keeps the bridge reading the phase while the Control screen is open on Wi-Fi.
+    func keepWatchingCycle() async {
+        while !Task.isCancelled {
+            if route == .wifi { wifi.watchCycle() }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
+
     /// Today's windows as one line for the Control tab, from the live schedule or the last one seen.
     var todaySummary: String? {
         guard let week = scheduleSource.weekSchedule ?? ScheduleCache.load() else { return nil }

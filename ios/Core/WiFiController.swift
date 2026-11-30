@@ -24,6 +24,7 @@ final class WiFiController {
     private(set) var devices: [String: DeviceState] = [:]
     private(set) var schedules: [String: [Int: DaySchedule]] = [:]     // per diffuser, per day (0 = Monday)
     private(set) var saveResult: ScheduleSaveResult?
+    private(set) var liveCycles: [String: LiveCycle] = [:]           // per diffuser; only while the Control screen is asking for them
     private(set) var tick = 0                                    // bumped when a temporary override expires, to refresh the screen
     var selectedMAC: String? { didSet { UserDefaults.standard.set(selectedMAC, forKey: Keys.mac) } }
 
@@ -53,10 +54,11 @@ final class WiFiController {
     var isConfigured: Bool { !host.isEmpty && !username.isEmpty && hasPassword }
 
     /// Saves the broker settings (the password goes to the Keychain; an empty password keeps the one already saved) and reconnects.
-    func save(host: String, port: String, username: String, password: String, useTLS: Bool = false) {
+    func save(host: String, port: String, username: String, password: String, useTLS: Bool = false, pinnedFingerprint: String? = nil) {
         let d = UserDefaults.standard
         let cleanHost = host.trimmingCharacters(in: .whitespaces)
         if cleanHost != self.host { d.removeObject(forKey: Keys.pin) }          // a trusted certificate belongs to one broker address
+        if let pin = pinnedFingerprint.flatMap(CertificateFingerprint.normalized) { d.set(pin, forKey: Keys.pin) }
         d.set(useTLS, forKey: Keys.tls)
         d.set(cleanHost, forKey: Keys.host)
         d.set(port.trimmingCharacters(in: .whitespaces), forKey: Keys.port)
@@ -70,7 +72,7 @@ final class WiFiController {
         let d = UserDefaults.standard
         [Keys.host, Keys.port, Keys.user, Keys.mac, Keys.tls, Keys.pin].forEach { d.removeObject(forKey: $0) }
         KeychainStore.delete(Keys.password)
-        devices = [:]; schedules = [:]; selectedMAC = nil; connection = .notConfigured
+        devices = [:]; schedules = [:]; liveCycles = [:]; selectedMAC = nil; connection = .notConfigured
     }
 
     // MARK: Connecting
@@ -87,6 +89,32 @@ final class WiFiController {
         self.client = client
         connection = .connecting
         client.connect()
+    }
+
+    /// Asks the bridge to report the spray/rest phase once a second for the next half minute. Called repeatedly while the Control screen is open.
+    func watchCycle() {
+        guard connection == .connected, let mac = selectedMAC else { return }
+        client?.publish(AromaTopics.statusWatch(mac: mac), "30")
+    }
+
+    /// The live phase of the selected diffuser, or nil when there is no fresh reading.
+    func liveCycle(at now: Date = Date()) -> LiveCycle? {
+        guard let mac = selectedMAC, let cycle = liveCycles[mac], cycle.isFresh(at: now) else { return nil }
+        return cycle
+    }
+
+    /// Applies settings from a link once the person has confirmed them. A password is required every time: an empty one is refused, so a link can
+    /// never point the password already saved here at a different broker.
+    func apply(_ link: SetupLink, password: String) {
+        guard !password.isEmpty else { return }
+        save(host: link.host, port: String(link.port), username: link.username, password: password, useTLS: link.useTLS, pinnedFingerprint: link.pinnedFingerprint)
+    }
+
+    /// The current settings as a link to share. nil when nothing is set up (or the address could not be read back from a link).
+    func setupLink(includePassword: Bool) -> SetupLink? {
+        guard isConfigured, let portNumber = Int(port), SetupLink.isPlausibleHost(host) else { return nil }
+        return SetupLink(host: host, port: portNumber, useTLS: useTLS, username: username,
+                         password: includePassword ? KeychainStore.read(Keys.password) : nil, pinnedFingerprint: useTLS ? pinnedFingerprint : nil)
     }
 
     /// Trusts the certificate with this fingerprint (as shown to the user) and reconnects.
@@ -130,6 +158,8 @@ final class WiFiController {
         case .availability(let mac, let online): DebugLog.log("availability \(online)"); devices[mac, default: DeviceState()].online = online
         case .diffuser(let mac, let on): devices[mac, default: DeviceState()].diffuserOn = on; settle("diffuser", mac: mac, value: on)
         case .fan(let mac, let on): devices[mac, default: DeviceState()].fanOn = on; settle("fan", mac: mac, value: on)
+        case .cycle(let mac, let payload):
+            if let cycle = LiveCycle(payload: payload) { liveCycles[mac] = cycle }
         case .scheduleDay(let mac, let day, let schedule):
             if schedules[mac]?[day] != schedule { DebugLog.log("schedule day \(day) changed") }
             schedules[mac, default: [:]][day] = schedule
