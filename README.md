@@ -1,12 +1,46 @@
 # aroma-link-clone
 
-An unofficial, local replacement for the Aroma-Link / Aromadd apps for Wi-Fi + Bluetooth scent diffusers, based on observing how the apps talk
-to the device. It is a personal project and is not affiliated with the vendor.
+A local replacement for the Aroma-Link / Aromadd apps that come with Wi-Fi + Bluetooth scent diffusers. The vendor's apps often cannot get the
+diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks to the diffuser directly, so it keeps working on your own network.
 
-- **`SETUP.md`: start here to set it up for your own diffuser.**
-- `PROTOCOL.md` — what has been decoded so far (Bluetooth and Wi-Fi/MQTT), including what is still unknown.
-- `bridge/` — a Home Assistant add-on that connects the diffuser to your own MQTT broker (no vendor cloud).
-- `tools/` — the helper programs used to investigate and set the device up (macOS Swift/Python).
-- `config.example.env` — copy to `config.local.env` (git-ignored) for your own Wi-Fi and broker settings.
+<p>
+  <img src="docs/images/schedule.png" alt="Schedule tab: alarm-style cards with times, days and spray/rest cycle" width="260">
+  <img src="docs/images/editor.png" alt="Schedule editor: time pickers, day circles, spray and rest sliders" width="260">
+</p>
 
-Status: early. Verified on one diffuser model. Start with `SETUP.md`; `bridge/DOCS.md` covers the Home Assistant add-on. Use at your own risk, on your own device and network.
+*Screenshots use the app's built-in demo data.*
+
+## What you get
+
+- **Home Assistant**: the diffuser and its fan appear as switches, plus its schedule over MQTT. No vendor account, no cloud.
+- **An iPhone app**: on/off controls and a schedule screen designed like an alarm clock app (cards with times, day circles, spray and rest).
+  Works over **Wi-Fi, with Bluetooth as the backup**, and picks the one that works.
+- **An offline alert**: a Home Assistant blueprint that notifies your phone when the diffuser has been unreachable for a while.
+
+## How the pieces fit
+
+| Folder | What it is |
+| --- | --- |
+| [`SETUP.md`](SETUP.md) | **Start here.** Step-by-step setup for your own diffuser. |
+| [`bridge/`](bridge/DOCS.md) | The Home Assistant add-on. It pretends to be the vendor's server, so the diffuser connects to your Home Assistant instead. |
+| [`ios/`](ios/README.md) | The iPhone app (SwiftUI), with unit and UI tests. |
+| [`blueprints/`](blueprints/automation/aroma_link/diffuser_offline.yaml) | The offline-alert automation for Home Assistant. |
+| [`PROTOCOL.md`](PROTOCOL.md) | What was decoded about the Bluetooth and Wi-Fi/MQTT protocols, and what is still unknown. |
+| [`tools/`](tools/README.md) | Helper programs used to set the diffuser up and to investigate it (macOS). |
+
+## Status
+
+Early, and tested on **one diffuser model only** (it advertises as `diffuser.A5.WIFI`, model `A6/Pro300_2_SE`). If you have a different model or
+firmware, please open an issue and say whether it worked. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for what to include, and what *not* to post.
+
+Known limits: connections to your broker are not encrypted (fine on a home network, not across the internet), and only one diffuser has been tried.
+
+## Disclaimer
+
+This is an unofficial, independent project. It is **not affiliated with, endorsed by, or supported by** the vendor of the Aroma-Link or Aromadd apps
+or devices; those names belong to their owners. It was written by observing how the apps talk to a device the author owns. Use it at your own risk,
+on your own device and network.
+
+## License
+
+[MIT](LICENSE).
