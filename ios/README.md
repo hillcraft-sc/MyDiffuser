@@ -24,3 +24,27 @@ The same client is also exercised from the Mac by `tools/mqtt_roundtrip`.
 UI tests (`UITests/`) tap through the screens in the simulator: demo mode needs nothing; the live variant needs `TEST_RUNNER_AROMA_DEBUG_FILE` (a private file with the broker details), and only looks and cancels.
 
 Encrypted (TLS) broker connections are supported: a certificate the phone trusts connects as is, and a self-made one (see `tools/make-broker-cert.sh`) is pinned by its fingerprint after you confirm it. Not done yet: a second diffuser.
+
+## Putting it on TestFlight (or the App Store)
+
+**Status:** the app is *prepared* for this but has not been uploaded. It needs a paid Apple Developer Program account (a free Apple ID cannot do it).
+
+**Already in place** (and checked by `Tests/AppStoreReadinessTests.swift`, which reads the built app): a privacy manifest (`App/PrivacyInfo.xcprivacy`: no tracking, no data collected, and the one
+API it uses that Apple asks about, `UserDefaults`, with its reason), the encryption flag (`ITSAppUsesNonExemptEncryption` is false: only Apple's built-in TLS and hashing), the usage descriptions for
+Bluetooth and the local network, the icon, and real version numbers (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`). `./check-privacy-apis.sh` looks for other APIs that would
+need a declared reason: run it after adding code that touches files, the disk or the clock hardware. The debug-only launch options (demo mode and the test shortcuts) are compiled out of Release builds.
+
+**The steps you do, on your Apple account:**
+1. In App Store Connect: My Apps > New App. Platform iOS, a name (it must not already be taken by another app), the bundle ID `com.hillcraft.MyDiffuser` (it appears in the list once Xcode has registered it), and a SKU of your choosing.
+2. Raise `CURRENT_PROJECT_VERSION` in `project.yml` (every upload needs a higher build number than the last), run `./generate.sh`, open the project, choose **Any iOS Device (arm64)**, then Product > Archive,
+   then Distribute App > App Store Connect > Upload. Xcode handles the distribution certificate.
+3. In App Store Connect > TestFlight: answer the export-compliance question if it asks (the app uses only the encryption built into iOS, which Apple treats as exempt: confirm that yourself), fill in Test Information,
+   create an external group and switch on a **Public Link**. External testers need a light "Beta App Review" first. TestFlight builds expire after 90 days, so upload a new build now and then.
+
+**Not done yet, and likely to matter to App Review:**
+- **A reviewer cannot try the app.** It needs a diffuser, a bridge and a broker. The demo mode is debug-only; a visible "Try the demo" mode with a pretend diffuser would be needed for a full App Store review,
+  and explanatory review notes help for TestFlight but may not be enough.
+- A privacy policy page and a support page (both are required for the App Store), screenshots (iPad ones too, because the app supports iPad), the App Privacy and age-rating answers, and a description that says plainly
+  what the app needs.
+- The vendor's names (Aromadd, Aroma-Link) are trademarks: keep them out of the app's name and be careful how the listing mentions them. This is not legal advice.
+
