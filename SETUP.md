@@ -151,22 +151,69 @@ By default the app talks to your broker over plain MQTT, so the broker password 
 that link. **It does not encrypt the diffuser's own connection to the bridge**: the diffuser's firmware only speaks plain MQTT, so that link stays as it is
 (another reason it belongs on a separate network such as a guest Wi-Fi). The bridge add-on and Mosquitto run on the same machine, so that link needs no encryption.
 
+Pick one certificate route:
+
+- **Option A: a real certificate from Let's Encrypt, using Cloudflare DNS (recommended when several people use the app).** Every phone trusts it with no prompt, so nobody has to
+  compare fingerprints. It needs a domain on Cloudflare and a few Home Assistant settings, and it must be renewed (below).
+- **Option B: a certificate you make yourself (simplest for one person, or no domain).** No domain, token or renewal (it lasts 10 years), but **each phone** has to be shown
+  the certificate's fingerprint once and you confirm it.
+
+Either way, Mosquitto then offers the encrypted port 8883 **in addition to** 1883, so your other devices keep working.
+
+### Option A: Let's Encrypt with Cloudflare DNS
+
+Let's Encrypt checks that you own a name by having a tool add a temporary DNS record through Cloudflare's API. **Nothing at home is opened to the internet.** The examples use
+`mqtt.example.com` and `192.168.1.20`: use your own domain and your Home Assistant's address.
+
+1. **Pick a name for the broker**, such as `mqtt.example.com`, under a domain whose DNS is on Cloudflare. You do **not** need a public DNS record for it.
+2. **Make that name point to Home Assistant on your home network only.** In your router, or your local DNS (for example an AdGuard Home *DNS rewrite*), map `mqtt.example.com`
+   to `192.168.1.20`. Avoid a public Cloudflare record pointing at a private address: many routers block that ("DNS rebinding protection").
+3. **Make a Cloudflare API token:** in Cloudflare, My Profile, API Tokens, create one with only **Zone: DNS: Edit**, limited to that one zone. Treat it as a password: it lives in the
+   add-on's settings.
+4. In Home Assistant, **Settings, Apps**, install **Let's Encrypt** and set its Configuration (the app's Documentation tab is the authority if your version differs):
+   ```yaml
+   email: you@example.com
+   domains:
+     - mqtt.example.com
+   certfile: fullchain.pem
+   keyfile: privkey.pem
+   challenge: dns
+   dns:
+     provider: dns-cloudflare
+     cloudflare_api_token: <your token>
+   ```
+   Start it and read its log. It writes `fullchain.pem` and `privkey.pem` into Home Assistant's `ssl` folder, which are the names Mosquitto looks for by default. (A
+   wildcard certificate such as `*.example.com` is possible with the DNS challenge. It keeps the specific name out of the public certificate log, where
+   every Let's Encrypt certificate is recorded.)
+5. In the **Mosquitto broker** app's Configuration, leave `certfile: fullchain.pem` and `keyfile: privkey.pem`, then **restart Mosquitto**. When both files exist it offers the
+   encrypted ports (8883, and 8884 for websockets) as well as 1883. Its documentation does not say what the log shows when this works: the real test is step 7.
+6. **Renew automatically.** The Let's Encrypt app does **not** renew by itself: it only checks (and renews about 30 days before expiry) when it is *started*. Make a Home Assistant
+   automation that runs every night and uses the **Restart app** action (the Supervisor action in *Developer tools, Actions*) on Let's Encrypt, then, a few minutes later, on Mosquitto.
+   Mosquitto's documentation does not say whether it notices a renewed certificate on its own, so restart it after each renewal.
+7. **On every phone**, open the app's **Settings**: broker address `mqtt.example.com` (the name, not the IP address), switch on **Encrypt the connection (TLS)**, enter the broker login, and tap
+   **Save and connect**. It should connect with no fingerprint prompt. If a phone says it cannot reach the broker, that phone is probably not using your home DNS (check Private Relay,
+   a custom DNS setting or a VPN), so the name does not resolve.
+
+Every phone and person needs the broker login. The simplest way is to share the one restricted `diffuser` login. To see or revoke access per person, make a Home Assistant user for each and add them to
+the Mosquitto ACL (`bridge/acl/`).
+
+### Option B: a certificate you make yourself
+
 1. **Make a certificate**, on your Mac, for the address you type into the app (and any name you also use):
    `tools/make-broker-cert.sh 192.168.1.20 homeassistant.local`. It writes `broker-cert/mydiffuser-broker.pem` and `.key` (git ignores the folder; keep the
-   key private) and prints the certificate's **fingerprint**. Skip this if your broker already has a certificate your phone trusts (for example a Let's Encrypt one for a name that
-   resolves to your broker on your home network): use it as it is.
-2. **Copy the two files** to your Home Assistant's `/ssl` folder (with the Samba share add-on's `ssl` share, or `scp` through the SSH add-on).
-3. In the **Mosquitto broker** add-on's Configuration, set `certfile` to `mydiffuser-broker.pem` and `keyfile` to `mydiffuser-broker.key`, then restart it. The add-on's log should
-   say it is listening on 8883, and its Documentation tab lists the exact options for your version. Port 1883 keeps working for everything else you have.
-4. In the app's **Settings**: switch on **Encrypt the connection (TLS)** (the port changes to 8883) and tap **Save and connect**.
-   - With a certificate your phone already trusts, it just connects.
-   - With the one you made, the app stops and shows the certificate's **fingerprint**. Check that it is exactly what the script printed, then tap
-     **Trust this certificate and connect**. From then on the app accepts only that certificate; if it ever changes, the app refuses and tells you.
-     (**Forget this certificate** in Settings clears it. A new broker address never inherits trust from the old one.)
+   key private) and prints the certificate's **fingerprint**.
+2. **Copy the two files** into Home Assistant's `ssl` folder (with the Samba share add-on's `ssl` share, or `scp` through the SSH add-on).
+3. In the **Mosquitto broker** app's Configuration, set `certfile` to `mydiffuser-broker.pem` and `keyfile` to `mydiffuser-broker.key`, then restart it. Port 1883 keeps working for everything
+   else you have. Its Documentation tab lists the options for your version.
+4. In each phone's **Settings**: switch on **Encrypt the connection (TLS)** (the port changes to 8883) and tap **Save and connect**. The app stops and shows the certificate's
+   **fingerprint**. Check that it is exactly what the script printed, then tap **Trust this certificate and connect**. From then on the app accepts only that certificate;
+   if it ever changes, the app refuses and tells you. (**Forget this certificate** in Settings clears it. A new broker address never inherits trust from the old one.)
+
+### Both options
 
 The restricted `diffuser` user and its password work the same way. If the bridge add-on talks to a broker on **another machine**, it can use TLS too: set
-`ha_mqtt_host` and `ha_mqtt_port` (usually 8883) yourself, switch on `ha_mqtt_tls`, and for a self-made certificate put the certificate file in `/ssl` and name it in
-`ha_mqtt_ca_file` (for example `/ssl/mydiffuser-broker.pem`). The certificate must be for the host name you set.
+`ha_mqtt_host` and `ha_mqtt_port` (usually 8883) yourself and switch on `ha_mqtt_tls`. With a Let's Encrypt certificate leave `ha_mqtt_ca_file` empty. For a self-made certificate put the
+file in the `ssl` folder and name it in `ha_mqtt_ca_file` (for example `/ssl/mydiffuser-broker.pem`). The certificate must be for the host name you set.
 
 ## Troubleshooting
 
