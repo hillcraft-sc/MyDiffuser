@@ -79,6 +79,7 @@ class Device:
         self.lock = threading.Lock(); self.counter = 0; self.state = {}
         self.last_rx = time.time(); self.silent = False; self.retries = 0; self.schedule = {}
         self.watch_until = 0.0
+        self.next_cycle_read = 0.0; self.phase = None       # follow_cycle: when to read the status block next; the last phase published
     def send(self, cmd, param, data=b''):
         with self.lock:
             self.counter = (self.counter + 1) & 0xFFFF
@@ -110,12 +111,28 @@ class Device:
                 except OSError: return
                 time.sleep(1.0)
         threading.Thread(target=run, daemon=True).start()
+    def follow_cycle(self):
+        """Keep the 'Spray phase' sensor right without polling hard: read the status block, then read again just after the phase should end
+        (or after 30 s at most). Runs for as long as this device stays connected."""
+        def run():
+            while DEVICES.get(self.mac) is self:
+                if time.time() >= self.next_cycle_read:
+                    self.next_cycle_read = time.time() + CYCLE_CHECK_SECONDS          # if no answer comes, try again later
+                    try: self.send('R', 0x25)
+                    except OSError: return
+                time.sleep(0.5)
+        threading.Thread(target=run, daemon=True).start()
     def refresh(self):
         for p in SWITCHES.values():
             log(f"{self.mac} -> read {p:02x}"); self.send('R', p)
 
 def publish(topic, payload, retain=True):
     if CLIENT: CLIENT.publish(topic, payload, qos=1, retain=retain)
+
+def phase_sensor_config(dev, base, device):
+    return {"name": "Spray phase", "unique_id": f"aroma_{dev.mac}_phase", "state_topic": f"{base}/phase/state",
+            "device_class": "enum", "options": list(PHASE_STATES), "icon": "mdi:spray",
+            "availability": [{"topic": f"{base}/availability"}, {"topic": STATUS_TOPIC}], "availability_mode": "all", "device": device}
 
 def discovery(dev):
     base = f"aroma/{dev.mac}"
@@ -127,6 +144,7 @@ def discovery(dev):
                "availability": [{"topic": f"{base}/availability"}, {"topic": STATUS_TOPIC}], "availability_mode": "all",
                "device": device, "icon": "mdi:air-filter" if name == 'diffuser' else "mdi:fan"}
         publish(f"{CFG['prefix']}/switch/aroma_{dev.mac}/{name}/config", json.dumps(cfg))
+    publish(f"{CFG['prefix']}/sensor/aroma_{dev.mac}/phase/config", json.dumps(phase_sensor_config(dev, base, device)))
 
 # Day numbering: everything the bridge publishes and accepts counts days from MONDAY (0 = Mon ... 6 = Sun), like the Bluetooth protocol
 # and the iPhone app. The diffuser's Wi-Fi side counts from SUNDAY (bit 0 = Sun ... bit 6 = Sat), so the bridge translates.
@@ -159,6 +177,18 @@ def parse_watch_seconds(payload, default=30, limit=300):
     except (ValueError, UnicodeDecodeError): return default
     return max(1, min(limit, seconds))
 
+CYCLE_CHECK_SECONDS = 30      # at most this long between status reads, to notice a change made by hand (the switch, the schedule)
+PHASE_STATES = ("spraying", "resting", "off")
+
+def phase_state(cycle):
+    """The sensor state for a decoded cycle: spraying, resting, or off (the diffuser reports it is not running)."""
+    return {"spray": "spraying", "rest": "resting"}.get(cycle.get("phase"), "off") if cycle else None
+
+def next_read_delay(cycle, limit=CYCLE_CHECK_SECONDS):
+    """Seconds until the status block is worth reading again: just after the current phase ends, but never sooner than 2 s or later than `limit`."""
+    if not cycle or cycle.get("phase") not in ("spray", "rest"): return limit
+    return max(2, min(limit, int(cycle.get("left", 0)) + 1))
+
 def decode_cycle(data):
     """The spray/rest phase from a status block (R 25): 8 bytes of clock, then a 15-byte block. Observed on a real diffuser over 240 readings:
     block[1] = running, block[2] = phase (1 spraying, 2 resting), block[4] = seconds left in the spray (the full spray time while resting),
@@ -173,7 +203,12 @@ def on_bus(dev, m):
     if m['cmd'] in ('R', 'S') and m['param'] == 0x25 and m['data']:
         publish(f"aroma/{dev.mac}/status/raw", m['data'].hex(), retain=False)
         cycle = decode_cycle(m['data'])
-        if cycle: publish(f"aroma/{dev.mac}/cycle", json.dumps(cycle), retain=False)
+        if cycle:
+            publish(f"aroma/{dev.mac}/cycle", json.dumps(cycle), retain=False)
+            dev.next_cycle_read = time.time() + next_read_delay(cycle)
+            state = phase_state(cycle)
+            if state != dev.phase:                                  # only real changes, so Home Assistant's history stays small
+                dev.phase = state; publish(f"aroma/{dev.mac}/phase/state", state); log(f"{dev.mac} phase = {state}")
         return
     if m['cmd'] in ('R', 'S') and m['param'] == 0x15 and len(m['data']) == 46:
         on_schedule(dev, m['data']); return
@@ -203,6 +238,7 @@ def handle_device(sock, addr):
                     except ValueError: log("ACTIVATION_SYS_HEX is not valid hex; ignored")
                 threading.Timer(2.0, dev.refresh).start()
                 threading.Timer(4.0, dev.read_schedule).start()
+                dev.follow_cycle()
             elif t == 3 and dev:
                 q = (first >> 1) & 3; tl = struct.unpack('>H', body[:2])[0]; topic = body[2:2+tl].decode(errors='replace'); off = 2 + tl
                 pid = body[off:off+2] if q else b''; off += 2 if q else 0

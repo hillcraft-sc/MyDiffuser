@@ -105,5 +105,37 @@ class CycleDecoding(unittest.TestCase):
         self.assertIsNone(b.decode_cycle(SPRAYING_6_LEFT[:-1]))
         self.assertIsNone(b.decode_cycle(b""))
 
+class PhaseSensor(unittest.TestCase):
+    def test_states_follow_the_decoded_phase(self):
+        self.assertEqual(b.phase_state({"phase": "spray", "left": 6}), "spraying")
+        self.assertEqual(b.phase_state({"phase": "rest", "left": 90}), "resting")
+        self.assertEqual(b.phase_state({"phase": "idle"}), "off")
+        self.assertIsNone(b.phase_state(None))
+
+    def test_the_next_read_is_just_after_the_phase_ends_within_limits(self):
+        self.assertEqual(b.next_read_delay({"phase": "spray", "left": 15}), 16)
+        self.assertEqual(b.next_read_delay({"phase": "spray", "left": 1}), 2)
+        self.assertEqual(b.next_read_delay({"phase": "spray", "left": 0}), 2, "never hammer the diffuser")
+        self.assertEqual(b.next_read_delay({"phase": "rest", "left": 120}), b.CYCLE_CHECK_SECONDS, "a long rest is still checked every 30 s")
+        self.assertEqual(b.next_read_delay({"phase": "idle"}), b.CYCLE_CHECK_SECONDS)
+        self.assertEqual(b.next_read_delay(None), b.CYCLE_CHECK_SECONDS)
+
+    def test_a_short_spray_is_not_missed(self):
+        # a 5 s spray: the first read in the spray sees at most 5 s left, so the next read comes within 6 s, before the spray is long over
+        self.assertLessEqual(b.next_read_delay({"phase": "spray", "left": 5}), 6)
+
+    def test_the_home_assistant_sensor_is_a_valid_enum_sensor(self):
+        import json
+        class D: mac = "aabbccddeeff"
+        cfg = b.phase_sensor_config(D, "aroma/aabbccddeeff", {"identifiers": ["x"]})
+        self.assertEqual(cfg["device_class"], "enum")
+        self.assertEqual(cfg["options"], ["spraying", "resting", "off"])
+        self.assertEqual(cfg["state_topic"], "aroma/aabbccddeeff/phase/state")
+        self.assertEqual(cfg["unique_id"], "aroma_aabbccddeeff_phase")
+        self.assertIn({"topic": "aroma/aabbccddeeff/availability"}, cfg["availability"])
+        json.dumps(cfg)                                                       # must be serializable as the discovery payload
+        for state in ("spray", "rest", "idle"):                               # every state the bridge can publish is one of the options
+            self.assertIn(b.phase_state({"phase": state}), cfg["options"])
+
 if __name__ == "__main__":
     unittest.main()

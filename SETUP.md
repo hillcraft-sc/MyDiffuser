@@ -18,7 +18,7 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
 |---|---|
 | The diffuser and the vendor's **Aroma-Link** app | for the first Wi-Fi setup |
 | An MQTT broker (Home Assistant's **Mosquitto broker** app is fine) | the bridge and the iPhone app talk to it |
-| Home Assistant with the **MQTT integration** (optional but the point of the bridge) | the Diffuser and Fan switches appear automatically |
+| Home Assistant with the **MQTT integration** (optional but the point of the bridge) | the Diffuser and Fan switches and a **Spray phase** sensor (`spraying`, `resting` or `off`) appear automatically |
 | A machine that stays on, to run the **bridge** | as a Home Assistant add-on, or any machine with Python 3 |
 | A **DNS server you control** (AdGuard Home, Pi-hole, a router with custom DNS) | to point the diffuser's server name at the bridge |
 | A **Mac with Xcode** | to build the iPhone app, and (route B) to point the diffuser at your bridge over Bluetooth |

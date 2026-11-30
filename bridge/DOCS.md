@@ -31,6 +31,7 @@ Days are numbered from **Monday** (0 = Mon ... 6 = Sun); the bridge translates t
 |---|---|---|
 | `aroma/<mac>/schedule/day/<0-6>` | bridge publishes (retained) | the day's 5 slots, 45 bytes as 90 hex digits (per slot: start h, start m, end h, end m, flags, spray seconds BE16, pause seconds BE16) |
 | `aroma/<mac>/schedule/set` | you publish | `<day mask, 2 hex digits, bit 0 = Mon>:<90 hex digits>`; applies those slots to every day in the mask. Out-of-range values are refused. |
+| `aroma/<mac>/phase/state` | bridge publishes (retained, on change only) | `spraying`, `resting` or `off`: the state of the **Spray phase** sensor that Home Assistant discovers. The bridge follows the cycle by itself: it reads the status block, then again just after the phase should end (at least every 30 s), so a short spray is not missed. |
 | `aroma/<mac>/status/watch` | you publish | the number of seconds (default 30, at most 300) to read the diffuser's status block once a second. Only on request, so the diffuser is not polled all day. The app sends it every 20 s while its Control screen is open. |
 | `aroma/<mac>/cycle` | bridge publishes (not retained) | during a watch, one a second: `{"phase":"spray","left":6}` or `{"phase":"rest","left":80}` (seconds left in that phase), or `{"phase":"idle"}` when the diffuser reports it is not running |
 | `aroma/<mac>/status/raw` | bridge publishes (not retained) | during a watch, the status block as hex (8 bytes of clock, then 15), for diagnosing |

@@ -14,7 +14,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 
 ## What you get
 
-- **Home Assistant**: the diffuser and its fan appear as switches, plus its schedule over MQTT. No vendor account, no cloud.
+- **Home Assistant**: the diffuser and its fan appear as switches, a **Spray phase** sensor (spraying, resting or off) can drive your automations, and the schedule is available over MQTT. No vendor account, no cloud.
 - **An iPhone app**: on/off controls and a schedule screen designed like an alarm clock app (cards with times, day circles, spray and rest).
   Works over **Wi-Fi, with Bluetooth as the backup**, and picks the one that works.
 - **An offline alert**: a Home Assistant blueprint that notifies your phone when the diffuser has been unreachable for a while.

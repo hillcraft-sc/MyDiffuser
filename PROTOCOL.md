@@ -126,7 +126,8 @@ Handshake / the "hang up" mystery:
   two spray/rest cycles of a 15 s / 120 s schedule, over Wi-Fi; over Bluetooth the diffuser answers this read with NACK):
   block[1] = running (1), block[2] = phase (1 = spraying, 2 = resting), block[4] = seconds left in the spray (counts 15..1; shows the full spray time
   while resting), block[6] = seconds left in the rest (counts 120..1; shows the full rest time while spraying), block[7..11] = the window in effect
-  (start h, m, end h, m, flag). Not yet observed: what the block holds with the diffuser switched off, or outside the window.
+  (start h, m, end h, m, flag). With the diffuser switched off (observed): block[1] = 0 and block[2] = 0, the counters rest at the schedule's full times (15 and 120 here), the window bytes stay.
+  Not yet observed: what the block holds with the diffuser on but outside the window.
 - Schedule: R 15 data <daymask> 1F  /  W 15 data <daymask> + 5 slots x 9 bytes. daymask bits 0x01..0x40 = one weekday each, 0x7F = all.
   Slot = start hh, mm | end hh, mm | flags (0x11 = enabled, 0x10 = disabled) | work seconds BE16 | pause seconds BE16.
 - The device announces itself on q/2/d/<cid>/sys right after connecting (firmware strings, model).
