@@ -1,6 +1,6 @@
 # App Store listing (copy and paste into App Store Connect)
 
-Everything here is written to avoid the vendor's names (Aromadd, Aroma-Link) in the name, subtitle, keywords and promotional text, because they are trademarks. This is not legal advice.
+The vendor's names (Aromadd, Aroma-Link) are trademarks, so they are kept out of the name, subtitle, keywords and promotional text. The description names Aromadd exactly once, to say which diffusers the app works with (Apple expects a listing to state the hardware it needs), next to a not-affiliated line. This is not legal advice.
 Field limits are Apple's; the counts were checked when this was written.
 
 | Field | Value |
@@ -25,7 +25,7 @@ Field limits are Apple's; the counts were checked when this was written.
 
 MyDiffuser controls a Wi-Fi and Bluetooth scent diffuser from your iPhone, through a small server you run at home. There is no vendor cloud and no account: your phone, your server and your diffuser talk to each other, and nothing leaves your home.
 
-IMPORTANT: MyDiffuser needs a compatible diffuser and a server at home (an MQTT broker, such as the one in Home Assistant, plus the free MyDiffuser bridge). It is tested on one diffuser model. If you only want to look around, tap "Try the demo" on the first screen: a pretend diffuser lets you try everything without any hardware.
+IMPORTANT: MyDiffuser works only with Aromadd Wi-Fi scent diffusers, and is tested on one model (the U5W). It also needs a server at home: an MQTT broker, such as the one in Home Assistant, plus the free MyDiffuser bridge. If you only want to look around, tap "Try the demo" on the first screen: a pretend diffuser lets you try everything without any hardware.
 
 WHAT YOU GET
 - Switches for the diffuser and its fan.
@@ -42,7 +42,7 @@ No analytics, no ads, no tracking, no accounts and no third-party code. The app 
 OPEN SOURCE
 The app, the bridge and the setup guide are free and open source under the MIT license, so you can read them and check every claim above. Setup instructions, help and the source code are linked from the support page.
 
-MyDiffuser is an independent project. It is not affiliated with or endorsed by the makers of any diffuser.
+MyDiffuser is an independent project. It is not affiliated with or endorsed by the diffuser's maker.
 
 ## What's New (the first version)
 

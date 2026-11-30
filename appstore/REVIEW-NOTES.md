@@ -3,7 +3,7 @@
 ## Notes for the reviewer (paste into "Notes" in App Store Connect)
 
 ```
-MyDiffuser is a remote control for a Wi-Fi/Bluetooth scent diffuser (a home appliance). In normal use it talks to the user's own MQTT broker at home (for example Home Assistant), which in turn talks to the diffuser, and to the diffuser directly over Bluetooth. There is no account, no sign-in, and no server run by us, so there are no credentials to give you.
+MyDiffuser is a remote control for a Wi-Fi/Bluetooth scent diffuser (a home appliance, Aromadd brand). In normal use it talks to the user's own MQTT broker at home (for example Home Assistant), which in turn talks to the diffuser, and to the diffuser directly over Bluetooth. There is no account, no sign-in, and no server run by us, so there are no credentials to give you.
 
 HOW TO REVIEW WITHOUT A DIFFUSER
 On a fresh install, the first screen (Control tab) shows a "Try the demo" button. Tap it. A pretend diffuser then lets you use every screen: the Diffuser and Fan switches, the Schedule tab (tap a card to edit it, swipe to delete, tap + to add one), the live spray/rest countdown on the Control tab, and "About this diffuser" in Settings. A banner says "Demo: a pretend diffuser", and "Leave the demo" returns to the normal first screen. The demo uses no network, no Bluetooth and saves nothing.
@@ -29,7 +29,7 @@ Demo video (the full walkthrough on a real diffuser and the demo): <PASTE THE LI
 
 - **Guideline 2.1 (the app must be testable).** This is the one most likely to come up for an app that needs hardware. The demo and the notes above answer it directly. If Apple still says they cannot test it, reply in the Resolution Center with the demo steps and the video, and offer a call.
 - **Guideline 4.2 (minimum functionality).** The app is a real, working controller with a schedule editor, live status and two connection routes, not a web page. Keep that visible in the video.
-- **Guideline 5.2 (intellectual property).** The name and listing do not use the vendor's names. The support and privacy pages do mention them to say which diffusers the app is for, with a not-affiliated line. If a reviewer asks, the explanation is that the app is an independent controller using the diffuser's published Bluetooth behavior, with no vendor code or assets.
+- **Guideline 5.2 (intellectual property).** The name, subtitle and keywords do not use the vendor's names. The description names Aromadd once, to say which diffusers the app works with, and says the app is not affiliated with the maker. The support and privacy pages mention it the same way. If a reviewer asks, the explanation is that the app is an independent controller using the diffuser's published Bluetooth behavior, with no vendor code or assets.
 - **Guideline 5.1.1 (privacy).** The privacy policy URL is set, the label is "Data Not Collected", and the permission texts explain their use.
 - **Guideline 2.3 (accurate metadata).** The description says up front that a diffuser and a home server are needed, and that the demo exists.
 - A first submission is often rejected once. A rejection costs nothing but a day or two, and the message says exactly what to fix.
