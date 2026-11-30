@@ -19,7 +19,7 @@ struct ContentView: View {
         TabView(selection: $tab) {
             controlTab.tabItem { Label("Control", systemImage: "switch.2") }.tag(Tab.control)
             ScheduleTab(model: model).tabItem { Label("Schedule", systemImage: "calendar") }.tag(Tab.schedule)
-            NavigationStack { WiFiSettingsView(wifi: model.wifi, appearance: Bindable(model).appearance) }
+            NavigationStack { WiFiSettingsView(wifi: model.wifi, appearance: Bindable(model).appearance, info: model.deviceInfo) }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(Tab.settings)
         }
         .preferredColorScheme(model.appearance.colorScheme)

@@ -15,7 +15,7 @@ Configuration (environment variables, a JSON file at /data/options.json when run
                     after its server address changes until it receives it; the bridge sends it every time the diffuser connects.
   One-time alternative: publish the same hex to the topic aroma/<mac>/activate on your broker.
 """
-import json, os, socket, ssl, struct, sys, threading, time
+import asyncio, json, os, re, socket, ssl, struct, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aroma_bus
 import paho.mqtt.client as mqtt
@@ -27,12 +27,13 @@ def load_config():
         for l in open(sys.argv[sys.argv.index('--env') + 1]):
             l = l.strip()
             if l and not l.startswith('#') and '=' in l: k, v = l.split('=', 1); cfg[k] = v
-    for k in ('HA_MQTT_HOST','HA_MQTT_PORT','HA_MQTT_USER','HA_MQTT_PASSWORD','HA_MQTT_TLS','HA_MQTT_CA_FILE','DEVICE_PORT','ALLOWED_MACS','DISCOVERY_PREFIX','ACTIVATION_SYS_HEX'):
+    for k in ('HA_MQTT_HOST','HA_MQTT_PORT','HA_MQTT_USER','HA_MQTT_PASSWORD','HA_MQTT_TLS','HA_MQTT_CA_FILE','BLUETOOTH_INFO','DEVICE_PORT','ALLOWED_MACS','DISCOVERY_PREFIX','ACTIVATION_SYS_HEX'):
         if k in os.environ: cfg[k] = os.environ[k]
     pick = lambda *ks: next((cfg[k] for k in ks if cfg.get(k)), '')
     return dict(host=pick('HA_MQTT_HOST', 'UPSTREAM_MQTT_HOST'), port=int(pick('HA_MQTT_PORT') or 1883),
                 user=pick('HA_MQTT_USER', 'MQTT_USER'), password=pick('HA_MQTT_PASSWORD', 'MQTT_PASSWORD'),
                 tls=pick('HA_MQTT_TLS').strip().lower() in ('1', 'true', 'yes', 'on'), ca_file=pick('HA_MQTT_CA_FILE').strip(),
+                bluetooth_info=pick('BLUETOOTH_INFO').strip().lower() not in ('0', 'false', 'no', 'off'),
                 device_port=int(pick('DEVICE_PORT') or 1890), prefix=pick('DISCOVERY_PREFIX') or 'homeassistant',
                 allowed={m.strip().lower().replace(':', '') for m in pick('ALLOWED_MACS').split(',') if m.strip()},
                 activation=pick('ACTIVATION_SYS_HEX').strip().lower())
@@ -79,6 +80,9 @@ class Device:
         self.lock = threading.Lock(); self.counter = 0; self.state = {}
         self.last_rx = time.time(); self.silent = False; self.retries = 0; self.schedule = {}
         self.watch_until = 0.0
+        self.info = dict(KNOWN_INFO.get(self.mac, {}))      # model, firmware, serial, wifiMac: from the diffuser, or shared earlier by a phone
+        self.ble_lock = threading.Lock()                   # one Bluetooth session at a time
+        self.diag = {"sys": [], "bus": [], "bluetooth": []}                  # which unsolicited announcements the diffuser sent: kinds and lengths only, never contents
         self.next_cycle_read = 0.0; self.phase = None       # follow_cycle: when to read the status block next; the last phase published
     def send(self, cmd, param, data=b''):
         with self.lock:
@@ -111,6 +115,13 @@ class Device:
                 except OSError: return
                 time.sleep(1.0)
         threading.Thread(target=run, daemon=True).start()
+    def note(self, kind, item, keep=12):
+        """Record that the diffuser announced something (its kind and length, never its contents) and publish the summary, retained. Useful when
+        trying another diffuser model: it shows which announcements arrive. The first few of each kind are kept."""
+        items = self.diag[kind]
+        if item in items or len(items) >= keep: return
+        items.append(item)
+        publish(f"aroma/{self.mac}/diag", json.dumps({"bridge": BRIDGE_VERSION, **self.diag}, sort_keys=True))
     def follow_cycle(self):
         """Keep the 'Spray phase' sensor right without polling hard: read the status block, then read again just after the phase should end
         (or after 30 s at most). Runs for as long as this device stays connected."""
@@ -134,10 +145,66 @@ def phase_sensor_config(dev, base, device):
             "device_class": "enum", "options": list(PHASE_STATES), "icon": "mdi:spray",
             "availability": [{"topic": f"{base}/availability"}, {"topic": STATUS_TOPIC}], "availability_mode": "all", "device": device}
 
+BRIDGE_VERSION = "0.1.20"          # keep in step with config.yaml (a test checks it); shown in the diag message so you can tell which version is running
+INFO_KEYS = ("model", "firmware", "serial", "wifiMac")
+KNOWN_INFO = {}                    # per diffuser (12 hex digits): what we know about it, including what a phone shared before the diffuser connected
+BLE_RETRY_DELAYS = (30, 300, 900, 3600, 21600)   # seconds before each Bluetooth attempt: soon, then ever less often; the last gap then repeats for as long as the details are unknown
+
+def ble_delay(attempt):
+    """Seconds to wait before Bluetooth attempt number `attempt` (0 is the first): the schedule, then the last gap again and again."""
+    return BLE_RETRY_DELAYS[min(attempt, len(BLE_RETRY_DELAYS) - 1)]
+
+def clean_info(obj):
+    """Only the known fields, each plain printable ASCII of 1 to 64 characters; anything else (another type, control characters, huge values) is dropped."""
+    if not isinstance(obj, dict): return {}
+    out = {}
+    for key in INFO_KEYS:
+        value = obj.get(key)
+        if isinstance(value, str):
+            value = value.strip()
+            if 0 < len(value) <= 64 and all(32 <= ord(c) < 127 for c in value): out[key] = value
+    return out
+
+def info_complete(info):
+    return all(info.get(k) for k in ("model", "firmware", "serial"))
+
+def apply_info(dev, found):
+    """Fold newly learned details into the device: remember them, publish them (retained) and refresh the Home Assistant device page.
+    Does nothing, and publishes nothing, when they add nothing: that is what stops a message we published ourselves from echoing back round and round."""
+    changed = {k: v for k, v in clean_info(found).items() if dev.info.get(k) != v}
+    if not changed: return False
+    dev.info.update(changed)
+    KNOWN_INFO.setdefault(dev.mac, {}).update(changed)
+    publish(f"aroma/{dev.mac}/info", json.dumps(dev.info, sort_keys=True))
+    discovery(dev); log(f"{dev.mac} info: {', '.join(sorted(dev.info))}")          # logs which fields, never their values
+    return True
+
+ANNOUNCE_PARAM = 0xf1              # the diffuser's own announcement of itself (bus message "S f1"), sent when it connects
+
+def decode_announcement(data):
+    """The diffuser's identity from its own announcement (S f1). Observed 50 bytes: the Wi-Fi MAC (6), the serial (15 ASCII characters), then printable
+    fields separated by a control byte: the firmware, then the model. Returns {wifiMac, serial, firmware, model} for whatever fits, or None.
+    Anything that is not plain printable text is left out rather than guessed at (a different model may lay it out differently)."""
+    data = bytes(data)
+    if len(data) < 21: return None
+    found = {"wifiMac": ':'.join(f"{b:02x}" for b in data[0:6])}
+    serial = data[6:21]
+    if all(32 <= c < 127 for c in serial): found["serial"] = serial.decode('ascii')
+    runs = [r.decode('ascii') for r in re.findall(rb'[\x20-\x7e]+', data[21:])]
+    if len(runs) >= 2: found["firmware"], found["model"] = runs[0], runs[1]
+    return found
+
+def ha_device(dev):
+    """The device record Home Assistant shows: the real model, firmware and serial once the diffuser has told us."""
+    device = {"identifiers": [f"aroma_{dev.mac}"], "name": "Aroma diffuser", "manufacturer": "Aroma-Link (unofficial bridge)",
+              "model": dev.info.get('model') or 'diffuser', "connections": [["mac", ':'.join(dev.mac[i:i+2] for i in range(0, 12, 2))]]}
+    if dev.info.get('firmware'): device["sw_version"] = dev.info['firmware']
+    if dev.info.get('serial'): device["serial_number"] = dev.info['serial']
+    return device
+
 def discovery(dev):
     base = f"aroma/{dev.mac}"
-    device = {"identifiers": [f"aroma_{dev.mac}"], "name": "Aroma diffuser", "manufacturer": "Aroma-Link (unofficial bridge)",
-              "model": dev.state.get('model', 'diffuser'), "connections": [["mac", ':'.join(dev.mac[i:i+2] for i in range(0, 12, 2))]]}
+    device = ha_device(dev)
     for name, param in SWITCHES.items():
         cfg = {"name": name.capitalize(), "unique_id": f"aroma_{dev.mac}_{name}", "state_topic": f"{base}/{name}/state",
                "command_topic": f"{base}/{name}/set", "payload_on": "ON", "payload_off": "OFF", "state_on": "ON", "state_off": "OFF",
@@ -198,8 +265,43 @@ def decode_cycle(data):
     if not running or phase not in (1, 2): return {"phase": "idle"}
     return {"phase": "spray" if phase == 1 else "rest", "left": spray_left if phase == 1 else rest_left}
 
+def ble_attempt(dev):
+    """One try at reading the diffuser's details over Bluetooth from this machine. Returns 'done' (read and applied), 'retry' (try again later) or 'unavailable'
+    (no Bluetooth library here: pointless to retry). Never lets a failure escape. Only one Bluetooth session runs at a time per diffuser."""
+    if not dev.ble_lock.acquire(blocking=False): return 'retry'
+    try:
+        try:
+            import aroma_ble
+            found, reason = asyncio.run(aroma_ble.read_identity(want_mac=dev.mac, log=log))
+        except ImportError:
+            dev.note('bluetooth', 'unavailable: the Bluetooth library is not installed')
+            log("bluetooth: not available here; the iPhone app can share the diffuser's details instead")
+            return 'unavailable'
+        except Exception as e:
+            dev.note('bluetooth', f"failed: {type(e).__name__}"); return 'retry'
+        if found and apply_info(dev, found): dev.note('bluetooth', 'read ok'); return 'done'
+        dev.note('bluetooth', reason if not found else 'read, but nothing new')
+        return 'retry'
+    finally:
+        dev.ble_lock.release()
+
+def ble_info_worker(dev):
+    """While the diffuser's details are unknown, try to read them over Bluetooth: soon after it connects, then less and less often, and then every few hours for
+    as long as it stays connected (a Pi that cannot reach the diffuser today may tomorrow, with a better antenna). Stops as soon as they are known, however they
+    arrived (read here, announced by the diffuser, or shared by a phone)."""
+    if not CFG['bluetooth_info']: return
+    attempt = 0
+    while True:
+        time.sleep(ble_delay(attempt)); attempt += 1
+        if DEVICES.get(dev.mac) is not dev or info_complete(dev.info): return
+        if ble_attempt(dev) in ('done', 'unavailable'): return
+
 def on_bus(dev, m):
     if m['to_server'] is False: return
+    if m['cmd'] in ('R', 'S') and m['param'] == ANNOUNCE_PARAM and m['data']:
+        found = decode_announcement(m['data'])
+        if found: apply_info(dev, found)
+        return
     if m['cmd'] in ('R', 'S') and m['param'] == 0x25 and m['data']:
         publish(f"aroma/{dev.mac}/status/raw", m['data'].hex(), retain=False)
         cycle = decode_cycle(m['data'])
@@ -239,6 +341,7 @@ def handle_device(sock, addr):
                 threading.Timer(2.0, dev.refresh).start()
                 threading.Timer(4.0, dev.read_schedule).start()
                 dev.follow_cycle()
+                threading.Thread(target=ble_info_worker, args=(dev,), daemon=True).start()
             elif t == 3 and dev:
                 q = (first >> 1) & 3; tl = struct.unpack('>H', body[:2])[0]; topic = body[2:2+tl].decode(errors='replace'); off = 2 + tl
                 pid = body[off:off+2] if q else b''; off += 2 if q else 0
@@ -249,6 +352,8 @@ def handle_device(sock, addr):
                 m = aroma_bus.decode(raw) if topic.endswith('/bus') else None
                 if m: log(f"{dev.mac} <- {m['cmd']}{m['param']:02x} data={m['data'].hex()[:40]} checksum_ok={m['ok']}")
                 else: log(f"{dev.mac} <- {topic.rsplit('/', 1)[-1]} ({len(raw)} bytes, not a bus message)")
+                if m and m['cmd'] == 'S': dev.note('bus', f"S{m['param']:02x}:{len(m['data'])}")
+                elif not m and topic.endswith('/sys'): dev.note('sys', len(raw))
                 if m and m['ok']: on_bus(dev, m)
             elif t == 12: sock.sendall(b'\xd0\x00')
             elif t == 14: break
@@ -263,7 +368,7 @@ def handle_device(sock, addr):
 
 # ---------- Home Assistant side ----------
 def on_connect(client, userdata, flags, rc, props=None):
-    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1), ("aroma/+/schedule/refresh", 1), ("aroma/+/status/watch", 1)])
+    log(f"HA broker connected (rc={rc})"); client.subscribe([("aroma/+/+/set", 1), ("aroma/+/activate", 1), ("aroma/+/schedule/refresh", 1), ("aroma/+/status/watch", 1), ("aroma/+/info", 1), ("aroma/+/info/refresh", 1)])
     client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
     for d in DEVICES.values(): discovery(d)
 
@@ -275,6 +380,19 @@ def on_message(client, userdata, msg):
             if dev: dev.send_sys(bytes.fromhex(msg.payload.decode().strip()))
             else: log(f"activate ignored: {parts[1]} is not connected")
         except ValueError: log("activate ignored: payload is not valid hex")
+        return
+    if len(parts) == 4 and parts[2] == 'info' and parts[3] == 'refresh':
+        dev = DEVICES.get(parts[1])
+        if dev and CFG['bluetooth_info']: threading.Thread(target=ble_attempt, args=(dev,), daemon=True).start()       # try Bluetooth now, even if the details are known
+        else: log(f"info refresh ignored: {parts[1]} is not connected, or Bluetooth reads are switched off")
+        return
+    if len(parts) == 3 and parts[2] == 'info':
+        try: shared = clean_info(json.loads(msg.payload))                      # what a phone (or this bridge, earlier) stored for this diffuser
+        except (ValueError, UnicodeDecodeError): return
+        if shared:
+            KNOWN_INFO.setdefault(parts[1], {}).update(shared)
+            dev = DEVICES.get(parts[1])
+            if dev: apply_info(dev, shared)
         return
     if len(parts) == 4 and parts[2] == 'status' and parts[3] == 'watch':
         dev = DEVICES.get(parts[1])

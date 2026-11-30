@@ -5,7 +5,7 @@ import Foundation
 /// The checksum is the XOR of every byte from the command through the last data byte.
 struct AromaFrame: Equatable, Sendable {
     enum Command: UInt8, Sendable { case read = 0x52, status = 0x53, write = 0x57 }
-    enum Parameter: UInt8, Sendable { case fan = 0x03, diffuser = 0x08, status = 0x09, schedule = 0x15 }
+    enum Parameter: UInt8, Sendable { case fan = 0x03, diffuser = 0x08, status = 0x09, schedule = 0x15, wifiAddress = 0x0c, deviceInfo = 0x0d }
 
     static let header: [UInt8] = [0xA5, 0xAA, 0xAC]
     static let trailer: [UInt8] = [0xC5, 0xCC, 0xCA]
@@ -74,6 +74,7 @@ struct DiffuserStatus: Equatable, Sendable {
     var workSeconds: Int?
     var pauseSeconds: Int?
     var schedule: WeekSchedule?
+    var info: DeviceInfo?
 
     mutating func apply(_ frame: AromaFrame) {
         guard frame.command == AromaFrame.Command.read.rawValue || frame.command == AromaFrame.Command.status.rawValue,
@@ -85,6 +86,10 @@ struct DiffuserStatus: Equatable, Sendable {
             if let first = frame.data.first, frame.data.count == 1 { diffuserOn = first != 0 }
         case .schedule:
             if let week = WeekSchedule(bytes: frame.data) { schedule = week }
+        case .deviceInfo:
+            if let found = DeviceInfo(infoBlock: frame.data) { info = (info ?? DeviceInfo()).merging(found) }
+        case .wifiAddress:
+            if let found = DeviceInfo(addressBlock: frame.data) { info = (info ?? DeviceInfo()).merging(found) }
         case .status:
             // on/off, work seconds (16-bit big-endian), pause seconds (16-bit big-endian), then schedule bytes
             if frame.data.count >= 5 {

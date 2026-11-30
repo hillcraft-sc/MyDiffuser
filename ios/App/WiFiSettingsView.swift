@@ -4,6 +4,7 @@ import SwiftUI
 struct WiFiSettingsView: View {
     let wifi: WiFiController
     @Binding var appearance: AppModel.Appearance
+    let info: DeviceInfo?
     @Environment(\.dismiss) private var dismiss
     @State private var host = ""
     @State private var port = "1883"
@@ -12,6 +13,8 @@ struct WiFiSettingsView: View {
     @State private var useTLS = false
     @State private var loaded = false
     @State private var includePassword = false
+    @State private var showSerial = false
+    @State private var showAddress = false
 
     var body: some View {
         Form {
@@ -40,6 +43,8 @@ struct WiFiSettingsView: View {
             }
 
             Section("Status") { statusRow }
+
+            aboutSection
 
             if let link = wifi.setupLink(includePassword: includePassword) { shareSection(link) }
 
@@ -91,6 +96,40 @@ struct WiFiSettingsView: View {
         case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         case .needsTrust: Label("Waiting for you to confirm the certificate (at the top)", systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.orange)
         }
+    }
+
+    /// What the diffuser says about itself. The serial number and Wi-Fi address are hidden until tapped, so a screenshot of Settings does not give them away.
+    @ViewBuilder private var aboutSection: some View {
+        Section {
+            if let info, !info.isEmpty {
+                if let model = info.model { aboutRow("Model", model) }
+                if let firmware = info.firmware { aboutRow("Firmware", firmware) }
+                if let serial = info.serial { hiddenRow("Serial number", serial, revealed: $showSerial) }
+                if let address = info.displayAddress { hiddenRow("Wi-Fi address", address, revealed: $showAddress) }
+            } else {
+                Text("Not read yet. The bridge reads these over Bluetooth in the background. If that is not possible where it runs, set the mode to Bluetooth on the Control tab once: the app reads them and shares them with the bridge and your other phones.").foregroundStyle(.secondary)
+            }
+        } header: { Text("About this diffuser") } footer: {
+            Text("Read from the diffuser over Bluetooth (by the bridge, or by a phone that shared them) and remembered. The model is its internal code, which may differ from the name on the box. Tap the serial number or address to show it; press and hold a value to copy it.")
+        }
+    }
+
+    private func aboutRow(_ title: String, _ value: String) -> some View {
+        HStack { Text(title); Spacer(); Text(value).foregroundStyle(.secondary) }
+            .contextMenu { Button("Copy") { UIPasteboard.general.string = value } }
+    }
+
+    private func hiddenRow(_ title: String, _ value: String, revealed: Binding<Bool>) -> some View {
+        Button { revealed.wrappedValue.toggle() } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                Text(revealed.wrappedValue ? value : DeviceInfo.hidden(value)).foregroundStyle(.secondary).monospaced()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(revealed.wrappedValue ? "Hides it" : "Shows it")
+        .contextMenu { Button("Copy") { UIPasteboard.general.string = value } }
     }
 
     /// A QR code and link for setting up another phone with these broker settings.

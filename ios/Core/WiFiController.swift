@@ -24,11 +24,14 @@ final class WiFiController {
     private(set) var devices: [String: DeviceState] = [:]
     private(set) var schedules: [String: [Int: DaySchedule]] = [:]     // per diffuser, per day (0 = Monday)
     private(set) var saveResult: ScheduleSaveResult?
+    private(set) var deviceInfos: [String: DeviceInfo] = [:]         // per diffuser, from the bridge's retained info message
     private(set) var liveCycles: [String: LiveCycle] = [:]           // per diffuser; only while the Control screen is asking for them
     private(set) var tick = 0                                    // bumped when a temporary override expires, to refresh the screen
     var selectedMAC: String? { didSet { UserDefaults.standard.set(selectedMAC, forKey: Keys.mac) } }
 
     @ObservationIgnored private var client: MQTTClient?
+    @ObservationIgnored private var connectedSince: Date?
+    @ObservationIgnored private var sharedInfo: DeviceInfo?             // the last details this phone stored on the broker, so it does not repeat itself
     @ObservationIgnored private var pendingSave: (mask: UInt8, day: DaySchedule, token: Int)?
     @ObservationIgnored private var saveToken = 0
     @ObservationIgnored private var overrides: [String: (value: Bool, until: Date)] = [:]
@@ -72,7 +75,7 @@ final class WiFiController {
         let d = UserDefaults.standard
         [Keys.host, Keys.port, Keys.user, Keys.mac, Keys.tls, Keys.pin].forEach { d.removeObject(forKey: $0) }
         KeychainStore.delete(Keys.password)
-        devices = [:]; schedules = [:]; liveCycles = [:]; selectedMAC = nil; connection = .notConfigured
+        devices = [:]; schedules = [:]; liveCycles = [:]; deviceInfos = [:]; selectedMAC = nil; connection = .notConfigured
     }
 
     // MARK: Connecting
@@ -96,6 +99,34 @@ final class WiFiController {
         guard connection == .connected, let mac = selectedMAC else { return }
         client?.publish(AromaTopics.statusWatch(mac: mac), "30")
     }
+
+    /// A phone that has read the diffuser's details over Bluetooth stores them on the broker (retained), so the bridge can put them on Home Assistant's device
+    /// page and every other phone sees them without Bluetooth. Does nothing when the broker already holds them.
+    func shareDeviceInfo(_ info: DeviceInfo) {
+        guard connection == .connected, sharedInfo != info, let address = info.wifiMAC, let topic = AromaTopics.infoTopic(wifiMAC: address),
+              let payload = info.sharePayload else { return }
+        let mac = topic.split(separator: "/")[1]
+        sharedInfo = info
+        guard info.needsSharing(brokerHas: deviceInfos[String(mac)]) else { return }
+        client?.publish(topic, payload, retain: true)
+        DebugLog.log("shared the diffuser's details with the broker")                        // the details themselves are never logged
+    }
+
+    /// The same for details this phone merely remembers from an earlier Bluetooth read: they seed the broker only if it holds nothing (see
+    /// `DeviceInfo.rememberedDetailsMaySeedBroker`), so a stale copy can never overwrite a newer one.
+    func shareRememberedDeviceInfo(_ info: DeviceInfo) {
+        guard connection == .connected, sharedInfo != info, let address = info.wifiMAC, let topic = AromaTopics.infoTopic(wifiMAC: address),
+              let payload = info.sharePayload, info.needsSharing(brokerHas: nil) else { return }
+        let mac = String(topic.split(separator: "/")[1])
+        let waited = connectedSince.map { Date().timeIntervalSince($0) } ?? 0
+        guard DeviceInfo.rememberedDetailsMaySeedBroker(brokerHas: deviceInfos[mac], secondsConnected: waited) else { return }
+        sharedInfo = info
+        client?.publish(topic, payload, retain: true)
+        DebugLog.log("shared the remembered diffuser details with the broker")
+    }
+
+    /// What the selected diffuser told the bridge about itself (model, firmware, serial, Wi-Fi address).
+    var deviceInfo: DeviceInfo? { selectedMAC.flatMap { deviceInfos[$0] } }
 
     /// The live phase of the selected diffuser, or nil when there is no fresh reading.
     func liveCycle(at now: Date = Date()) -> LiveCycle? {
@@ -138,11 +169,11 @@ final class WiFiController {
     private func clientStateChanged(_ state: MQTTClient.State) {
         DebugLog.log("broker state -> \(state)")
         switch state {
-        case .connected: connection = .connected
+        case .connected: connection = .connected; connectedSince = Date(); sharedInfo = nil                    // a fresh connection: check again whether the broker holds the details
         case .connecting: connection = .connecting
         case .failed(let message): connection = .failed(message); markOffline()
         case .needsTrust(let fingerprint): connection = .needsTrust(fingerprint: fingerprint); markOffline()
-        case .disconnected: connection = isConfigured ? .connecting : .notConfigured
+        case .disconnected: connection = isConfigured ? .connecting : .notConfigured; connectedSince = nil
         }
     }
 
@@ -158,6 +189,8 @@ final class WiFiController {
         case .availability(let mac, let online): DebugLog.log("availability \(online)"); devices[mac, default: DeviceState()].online = online
         case .diffuser(let mac, let on): devices[mac, default: DeviceState()].diffuserOn = on; settle("diffuser", mac: mac, value: on)
         case .fan(let mac, let on): devices[mac, default: DeviceState()].fanOn = on; settle("fan", mac: mac, value: on)
+        case .info(let mac, let payload):
+            if let info = DeviceInfo(payload: payload) { deviceInfos[mac] = info; DeviceInfoCache.save(info) }
         case .cycle(let mac, let payload):
             if let cycle = LiveCycle(payload: payload) { liveCycles[mac] = cycle }
         case .scheduleDay(let mac, let day, let schedule):

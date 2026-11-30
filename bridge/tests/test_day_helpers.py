@@ -9,6 +9,7 @@ sys.modules["paho.mqtt.client"].Client = object
 sys.modules["paho.mqtt"].client = sys.modules["paho.mqtt.client"]
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import aroma_bridge as b
+import aroma_ble
 
 REAL_DAY = bytes.fromhex("0900130011000a003c" + "0000000011000a0078" + "0000000010000a0078" * 3)
 
@@ -136,6 +137,289 @@ class PhaseSensor(unittest.TestCase):
         json.dumps(cfg)                                                       # must be serializable as the discovery payload
         for state in ("spray", "rest", "idle"):                               # every state the bridge can publish is one of the options
             self.assertIn(b.phase_state({"phase": state}), cfg["options"])
+
+# An announcement shaped like the real one (S f1, 50 bytes): MAC (6), serial (15 characters), firmware, a separator byte, model. Made-up MAC and serial.
+def announcement(mac=bytes([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]), serial=b"123456789012345", firmware=b"V1.0.20250419", model=b"A6/Pro300_2_SEG", sep=b"\x02"):
+    return mac + serial + firmware + sep + model
+
+class DeviceInfo(unittest.TestCase):
+    def test_the_shape_matches_what_a_real_diffuser_sent(self):
+        self.assertEqual(len(announcement()), 50)
+
+    def test_identity_is_read_from_the_announcement(self):
+        self.assertEqual(b.decode_announcement(announcement()),
+                         {"wifiMac": "aa:bb:cc:dd:ee:ff", "serial": "123456789012345", "firmware": "V1.0.20250419", "model": "A6/Pro300_2_SEG"})
+
+    def test_a_different_separator_or_more_than_one_still_works(self):
+        got = b.decode_announcement(announcement(sep=b"\x00\x07\x01"))
+        self.assertEqual((got["firmware"], got["model"]), ("V1.0.20250419", "A6/Pro300_2_SEG"))
+
+    def test_a_single_text_field_is_not_guessed_to_be_both(self):
+        got = b.decode_announcement(announcement(model=b""))
+        self.assertNotIn("model", got); self.assertNotIn("firmware", got)
+        self.assertEqual(got["wifiMac"], "aa:bb:cc:dd:ee:ff")
+
+    def test_a_serial_that_is_not_text_is_dropped(self):
+        got = b.decode_announcement(announcement(serial=b"\xff\xfe\x01" + b"5" * 12))
+        self.assertNotIn("serial", got); self.assertEqual(got["model"], "A6/Pro300_2_SEG")
+
+    def test_too_short_to_be_an_announcement_is_not_decoded(self):
+        self.assertIsNone(b.decode_announcement(announcement()[:20]))
+        self.assertIsNone(b.decode_announcement(b""))
+
+    def test_the_home_assistant_device_page_gets_the_real_details_once_known(self):
+        class D: mac = "aabbccddeeff"; info = {}
+        before = b.ha_device(D)
+        self.assertEqual(before["model"], "diffuser"); self.assertNotIn("sw_version", before); self.assertNotIn("serial_number", before)
+        D.info = {"model": "A6/Pro300_2_SEG", "firmware": "V1.0.20250419", "serial": "123456789012345"}
+        after = b.ha_device(D)
+        self.assertEqual((after["model"], after["sw_version"], after["serial_number"]), ("A6/Pro300_2_SEG", "V1.0.20250419", "123456789012345"))
+        self.assertEqual(after["identifiers"], before["identifiers"], "the device keeps its identity so Home Assistant updates it in place")
+
+class Diagnostics(unittest.TestCase):
+    def test_the_version_in_the_code_matches_the_add_on_config(self):
+        import re
+        with open(os.path.join(os.path.dirname(__file__), "..", "config.yaml")) as f: config = f.read()
+        self.assertEqual(re.search(r'^version: "([^"]+)"', config, re.M).group(1), b.BRIDGE_VERSION)
+
+    def test_the_diag_message_holds_only_kinds_and_lengths_never_contents(self):
+        import json
+        class D(b.Device):
+            def __init__(self): self.mac = "aabbccddeeff"; self.diag = {"sys": [], "bus": [], "bluetooth": []}
+        d = D(); published = []
+        b.publish = lambda topic, payload, retain=True: published.append((topic, payload))
+        d.note('sys', 77); d.note('sys', 109); d.note('bus', "Sf1:50"); d.note('bluetooth', "read ok")
+        body = json.loads(published[-1][1])
+        self.assertEqual(body, {"bridge": b.BRIDGE_VERSION, "sys": [77, 109], "bus": ["Sf1:50"], "bluetooth": ["read ok"]})
+        self.assertTrue(all(isinstance(x, int) for x in body["sys"]) and all(isinstance(x, str) and len(x) < 12 for x in body["bus"]))
+
+    def test_notes_are_not_repeated_and_are_capped(self):
+        class D(b.Device):
+            def __init__(self): self.mac = "aabbccddeeff"; self.diag = {"sys": [], "bus": [], "bluetooth": []}
+        d = D(); published = []
+        b.publish = lambda topic, payload, retain=True: published.append(payload)
+        d.note('sys', 33); d.note('sys', 33)
+        self.assertEqual((d.diag["sys"], len(published)), ([33], 1), "a repeat adds nothing and republishes nothing")
+        for i in range(40): d.note('sys', 100 + i)
+        self.assertEqual(len(d.diag["sys"]), 12)
+
+def ble_info_block(model=b"A6/Pro300_2_SEG", firmware=b"V1.0.20250419", unknown=b"\x01\x02", serial=b"123456789012345"):
+    return model.ljust(20, b"\0") + firmware.ljust(20, b"\0") + unknown + serial          # the Bluetooth layout (made-up serial)
+
+class BluetoothFraming(unittest.TestCase):
+    def test_a_request_matches_a_frame_the_vendor_app_really_sends(self):
+        self.assertEqual(aroma_ble.frame(0x57, 0x03, b"\x00"), bytes.fromhex("a5aaac54570300c5ccca"))      # fan off, captured from the vendor app
+        self.assertEqual(aroma_ble.frame(0x52, 0x0d), bytes.fromhex("a5aaac5f520dc5ccca"))
+
+    def test_notifications_are_joined_into_whole_frames(self):
+        reply = aroma_ble.HEADER + bytes([0x5f ^ 0]) + b"" + aroma_ble.TRAILER                 # placeholder, replaced below
+        body = bytes([0x52, 0x0c, 1, 2, 3, 4, 5, 6]); check = 0
+        for byte in body: check ^= byte
+        whole = aroma_ble.HEADER + bytes([check]) + body + aroma_ble.TRAILER
+        asm = aroma_ble.Assembler(); got = []
+        for i in range(0, len(whole), 5): got += asm.feed(whole[i:i + 5])                       # arrives in small pieces, like Bluetooth notifications
+        self.assertEqual(got, [(0x52, 0x0c, bytes([1, 2, 3, 4, 5, 6]))])
+
+    def test_two_frames_in_one_chunk_and_junk_before_are_handled(self):
+        def make(param, data):
+            body = bytes([0x52, param]) + data; check = 0
+            for byte in body: check ^= byte
+            return aroma_ble.HEADER + bytes([check]) + body + aroma_ble.TRAILER
+        got = aroma_ble.Assembler().feed(b"\x00\x01junk" + make(0x03, b"\x10") + make(0x08, b"\x01"))
+        self.assertEqual(got, [(0x52, 0x03, b"\x10"), (0x52, 0x08, b"\x01")])
+
+    def test_a_frame_with_a_wrong_checksum_is_dropped(self):
+        good = aroma_ble.frame(0x52, 0x03, b"\x10"); bad = good[:3] + bytes([good[3] ^ 0xff]) + good[4:]
+        self.assertEqual(aroma_ble.Assembler().feed(bad), [])
+        self.assertEqual(aroma_ble.Assembler().feed(bad + good), [(0x52, 0x03, b"\x10")], "and the next good frame still comes through")
+
+class BluetoothIdentity(unittest.TestCase):
+    def test_model_firmware_and_serial(self):
+        self.assertEqual(aroma_ble.decode_identity(0x0d, ble_info_block()),
+                         {"model": "A6/Pro300_2_SEG", "firmware": "V1.0.20250419", "serial": "123456789012345"})
+
+    def test_the_wifi_address(self):
+        self.assertEqual(aroma_ble.decode_identity(0x0c, bytes([0xaa, 0xbb, 0xcc, 0x0d, 0xee, 0xff])), {"wifiMac": "aa:bb:cc:0d:ee:ff"})
+        self.assertIsNone(aroma_ble.decode_identity(0x0c, b"\x01\x02"))
+
+    def test_shorter_or_odd_replies_give_only_what_fits(self):
+        self.assertEqual(aroma_ble.decode_identity(0x0d, ble_info_block()[:40]), {"model": "A6/Pro300_2_SEG", "firmware": "V1.0.20250419"})
+        self.assertNotIn("serial", aroma_ble.decode_identity(0x0d, ble_info_block(serial=b"\xff\xfe" + b"5" * 13)))
+        self.assertIsNone(aroma_ble.decode_identity(0x0d, b"\0" * 57))
+        self.assertIsNone(aroma_ble.decode_identity(0x25, ble_info_block()))
+
+class SharedInfo(unittest.TestCase):
+    def setUp(self):
+        self._saved = (b.publish, b.CFG, b.log, aroma_ble.read_identity)
+        self.addCleanup(lambda: (setattr(b, "publish", self._saved[0]), setattr(b, "CFG", self._saved[1]), setattr(b, "log", self._saved[2]),
+                                 setattr(aroma_ble, "read_identity", self._saved[3]), b.KNOWN_INFO.clear(), b.DEVICES.clear()))
+        b.KNOWN_INFO.clear(); b.DEVICES.clear(); self.published = []
+        b.publish = lambda topic, payload, retain=True: self.published.append((topic, payload))
+        b.CFG = dict(b.CFG, prefix="homeassistant", bluetooth_info=True)
+        class D(b.Device):
+            def __init__(inner, mac="aabbccddeeff"):
+                inner.mac = mac; inner.info = dict(b.KNOWN_INFO.get(mac, {})); inner.diag = {"sys": [], "bus": [], "bluetooth": []}; inner.state = {}; inner.ble_lock = __import__("threading").Lock()
+        self.D = D
+
+    def test_only_known_fields_of_the_right_kind_are_kept(self):
+        got = b.clean_info({"model": "X1", "firmware": 5, "serial": "bad\x00text", "wifiMac": "aa:bb", "extra": "ignored", "junk": [1]})
+        self.assertEqual(got, {"model": "X1", "wifiMac": "aa:bb"})
+        self.assertEqual(b.clean_info({"model": "x" * 65}), {})
+        self.assertEqual(b.clean_info("not a dict"), {})
+
+    def test_new_details_are_stored_published_and_put_on_the_device_page(self):
+        dev = self.D()
+        self.assertTrue(b.apply_info(dev, {"model": "M", "firmware": "F", "serial": "S"}))
+        self.assertEqual(dev.info, {"model": "M", "firmware": "F", "serial": "S"})
+        topics = [t for t, _ in self.published]
+        self.assertIn("aroma/aabbccddeeff/info", topics)
+        self.assertTrue(any(t.endswith("/diffuser/config") for t in topics), "Home Assistant's device record is refreshed")
+        self.assertEqual(b.KNOWN_INFO["aabbccddeeff"]["model"], "M")
+
+    def test_details_that_add_nothing_publish_nothing_so_our_own_message_cannot_echo(self):
+        dev = self.D(); b.apply_info(dev, {"model": "M", "firmware": "F", "serial": "S"})
+        before = len(self.published)
+        self.assertFalse(b.apply_info(dev, {"model": "M", "firmware": "F", "serial": "S"}))
+        self.assertFalse(b.apply_info(dev, {"model": "M"}))
+        self.assertEqual(len(self.published), before)
+
+    def test_a_partial_update_never_erases_what_is_known(self):
+        dev = self.D(); b.apply_info(dev, {"model": "M", "firmware": "F", "serial": "S"})
+        b.apply_info(dev, {"wifiMac": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(dev.info, {"model": "M", "firmware": "F", "serial": "S", "wifiMac": "aa:bb:cc:dd:ee:ff"})
+
+    def test_a_phone_sharing_details_reaches_a_connected_diffuser(self):
+        dev = self.D(); b.DEVICES["aabbccddeeff"] = dev
+        class M: topic = "aroma/aabbccddeeff/info"; payload = b'{"model":"M","firmware":"F","serial":"S","wifiMac":"aa:bb:cc:dd:ee:ff"}'
+        b.on_message(None, None, M)
+        self.assertEqual(dev.info["model"], "M")
+        self.assertTrue(any(t.endswith("/diffuser/config") for t, _ in self.published))
+
+    def test_details_stored_before_the_diffuser_connects_are_waiting_for_it(self):
+        class M: topic = "aroma/aabbccddeeff/info"; payload = b'{"model":"M","firmware":"F","serial":"S"}'
+        b.on_message(None, None, M)                                         # the retained message arrives first, at startup
+        self.assertEqual(self.D().info, {"model": "M", "firmware": "F", "serial": "S"})
+
+    def test_garbage_in_the_info_topic_is_ignored(self):
+        for payload in (b"not json", b"[1,2]", b"\xff\xfe", b"{}", b'{"model": 5}'):
+            class M: topic = "aroma/aabbccddeeff/info"
+            M.payload = payload
+            b.on_message(None, None, M)
+        self.assertEqual(b.KNOWN_INFO, {})
+
+class BluetoothWorker(unittest.TestCase):
+    def setUp(self):
+        SharedInfo.setUp(self)
+        self.slept = []; b.time = type("T", (), {"sleep": staticmethod(lambda s: self.slept.append(s)), "time": staticmethod(__import__("time").time)})
+        b.log = lambda *a, **k: None
+
+    def tearDown(self): b.time = __import__("time")             # (the other replaced things are restored by SharedInfo's cleanup)
+
+    def test_the_retries_start_soon_and_space_out(self):
+        self.assertEqual(b.BLE_RETRY_DELAYS[0], 30)
+        self.assertEqual(list(b.BLE_RETRY_DELAYS), sorted(b.BLE_RETRY_DELAYS))
+        self.assertGreaterEqual(b.BLE_RETRY_DELAYS[-1], 3600)
+
+    def test_a_successful_read_is_applied_and_stops_the_retries(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(want_mac=None, log=None): calls.append(want_mac); return {"model": "M", "firmware": "F", "serial": "S", "wifiMac": "aa:bb:cc:dd:ee:ff"}, "read ok"
+        aroma_ble.read_identity = fake
+        b.ble_info_worker(dev)
+        self.assertEqual(calls, ["aabbccddeeff"], "it asks for this diffuser by its Wi-Fi address, and only once")
+        self.assertEqual(dev.info["model"], "M"); self.assertIn("read ok", dev.diag["bluetooth"])
+
+    def test_details_already_known_mean_no_bluetooth_at_all(self):
+        dev = self.D(); dev.info = {"model": "M", "firmware": "F", "serial": "S"}; b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(**k): calls.append(1)
+        aroma_ble.read_identity = fake
+        b.ble_info_worker(dev)
+        self.assertEqual(calls, [])
+
+    def test_the_schedule_repeats_its_last_gap_forever(self):
+        self.assertEqual([b.ble_delay(i) for i in range(8)], [30, 300, 900, 3600, 21600, 21600, 21600, 21600])
+
+    def test_no_diffuser_answering_keeps_trying_for_as_long_as_it_stays_connected(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(**k):
+            calls.append(1)
+            if len(calls) == 7: del b.DEVICES[dev.mac]                     # the diffuser disconnects after the seventh try
+            return None, "no diffuser advertising (saw 4 other Bluetooth devices)"
+        aroma_ble.read_identity = fake
+        b.ble_info_worker(dev)
+        self.assertEqual(len(calls), 7, "it did not give up after the first five")
+        self.assertEqual(self.slept, [30, 300, 900, 3600, 21600, 21600, 21600, 21600], "the eighth wait is the one after which it notices the diffuser has gone")
+        self.assertEqual(dev.diag["bluetooth"], ["no diffuser advertising (saw 4 other Bluetooth devices)"], "the reason is what is recorded, so the cause is visible")
+
+    def test_asking_for_a_refresh_reads_now_even_when_the_details_are_known(self):
+        dev = self.D(); dev.info = {"model": "M", "firmware": "F", "serial": "S"}; b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(**k): calls.append(1); return {"model": "M", "firmware": "F2", "serial": "S"}, "read ok"
+        aroma_ble.read_identity = fake
+        started = []
+        class Sync:
+            def __init__(inner, target, args=(), daemon=None): inner.target, inner.args = target, args
+            def start(inner): started.append(1); inner.target(*inner.args)
+        real = b.threading.Thread; b.threading.Thread = Sync
+        try:
+            class M: topic = "aroma/aabbccddeeff/info/refresh"; payload = b"1"
+            b.on_message(None, None, M)
+        finally: b.threading.Thread = real
+        self.assertEqual((len(calls), len(started)), (1, 1))
+        self.assertEqual(dev.info["firmware"], "F2", "a newer reading replaces the old one")
+
+    def test_a_refresh_for_an_unknown_diffuser_or_with_bluetooth_off_does_nothing(self):
+        calls = []
+        async def fake(**k): calls.append(1); return None, "x"
+        aroma_ble.read_identity = fake
+        class M: topic = "aroma/aabbccddeeff/info/refresh"; payload = b"1"
+        b.on_message(None, None, M)                                         # not connected
+        dev = self.D(); b.DEVICES[dev.mac] = dev; b.CFG = dict(b.CFG, bluetooth_info=False)
+        b.on_message(None, None, M)                                         # connected, but switched off
+        self.assertEqual(calls, [])
+
+    def test_two_bluetooth_sessions_never_run_at_once(self):
+        dev = self.D(); calls = []
+        async def fake(**k): calls.append(1); return None, "x"
+        aroma_ble.read_identity = fake
+        dev.ble_lock.acquire()                                              # a session is already running
+        self.assertEqual(b.ble_attempt(dev), 'retry'); self.assertEqual(calls, [])
+        dev.ble_lock.release()
+        self.assertEqual(b.ble_attempt(dev), 'retry'); self.assertEqual(calls, [1])
+
+    def test_a_missing_bluetooth_library_is_reported_once_and_does_not_retry(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(**k): calls.append(1); raise ImportError("no bleak")
+        aroma_ble.read_identity = fake
+        b.ble_info_worker(dev)
+        self.assertEqual(len(calls), 1); self.assertTrue(any(x.startswith("unavailable") for x in dev.diag["bluetooth"]))
+
+    def test_any_other_failure_is_noted_and_never_escapes(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev
+        async def fake(**k): raise RuntimeError("adapter missing")
+        aroma_ble.read_identity = fake
+        self.assertEqual(b.ble_attempt(dev), 'retry')                       # must return normally, and say to try again later
+        self.assertIn("failed: RuntimeError", dev.diag["bluetooth"])
+
+    def test_it_can_be_switched_off_and_a_gone_diffuser_stops_it(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev; calls = []
+        async def fake(**k): calls.append(1)
+        aroma_ble.read_identity = fake
+        b.CFG = dict(b.CFG, bluetooth_info=False); b.ble_info_worker(dev)
+        b.CFG = dict(b.CFG, bluetooth_info=True); del b.DEVICES[dev.mac]; b.ble_info_worker(dev)
+        self.assertEqual(calls, [])
+
+    def test_the_setting_defaults_to_on(self):
+        old = {k: os.environ.pop(k, None) for k in ("BLUETOOTH_INFO",)}
+        try:
+            os.environ["HA_MQTT_HOST"] = "broker"
+            self.assertTrue(b.load_config()["bluetooth_info"])
+            for off in ("false", "False", "0", "no", "off"):
+                os.environ["BLUETOOTH_INFO"] = off; self.assertFalse(b.load_config()["bluetooth_info"], off)
+            os.environ["BLUETOOTH_INFO"] = "true"; self.assertTrue(b.load_config()["bluetooth_info"])
+        finally:
+            os.environ.pop("HA_MQTT_HOST", None); os.environ.pop("BLUETOOTH_INFO", None)
+            for k, v in old.items():
+                if v is not None: os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

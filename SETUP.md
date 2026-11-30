@@ -5,7 +5,7 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
 
 **Read this first**
 - This is an unofficial project, not affiliated with the vendor. It is for **your own device on your own network**.
-- It was developed against **one diffuser, the Aromadd U5W**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SE`, firmware `V1.0.20250419`.
+- It was developed against **one diffuser, the Aromadd U5W**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SEG`, firmware `V1.0.20250419`.
   Other models or firmware may behave differently. `PROTOCOL.md` records exactly what was observed and what is still unknown.
 - It was tested with Home Assistant OS and the Mosquitto broker app 7.1.3, an iPhone on iOS 17+, and a Mac with Xcode.
 - The diffuser's own connection to the bridge is **not encrypted** (its firmware only speaks plain MQTT), and the app's connection to your broker is plain unless you switch on TLS (Step 5). Use it on a trusted home network and never expose the broker or the bridge to the internet.
@@ -120,7 +120,7 @@ limit documented there: on the tested Mosquitto app version, an access list stop
 
 1. Install Xcode (iOS 17 or newer on the phone) and `brew install xcodegen`.
 2. `cd ios && ./generate.sh`, open `MyDiffuser.xcodeproj`, choose **your own team** under Signing & Capabilities, and run it on your iPhone.
-   The Xcode project is generated, so a Team chosen in Xcode is lost each time it is regenerated. To keep yours, put your Team ID (10 characters; developer.apple.com > Account > Membership details shows it) in a one-line file `ios/team.local.txt` (git ignores it), or set `DEVELOPMENT_TEAM` in your environment; `generate.sh` then fills it in every time.
+   The Xcode project is generated, so a Team chosen in Xcode is lost each time it is regenerated. To keep yours, put your Team ID (exactly 10 capital letters and digits: **an ID, not the team's name**) in a one-line file `ios/team.local.txt` (git ignores it), or set `DEVELOPMENT_TEAM` in your environment; `generate.sh` then fills it in every time. Not sure what it is? Run `./generate.sh --list-teams` to list the teams Xcode knows, with their IDs.
    Allow **Bluetooth** and **Local Network** when asked. (The simulator has no Bluetooth.)
 3. Open the **Settings** tab: enter your broker's address, port 1883, and a login (ideally the restricted one). The password is stored in the iPhone's Keychain.
    **More phones in the house:** once one phone works, open its **Settings** and find **Set up another phone**. It shows a QR code and a link with the broker address, port, encryption setting

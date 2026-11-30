@@ -108,10 +108,16 @@ enum MQTT {
 
 /// The topics the Home Assistant bridge uses (see bridge/aroma_bridge.py).
 enum AromaTopics {
-    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state", "aroma/+/schedule/day/+", "aroma/+/cycle"]
+    static let subscriptions = ["aroma/+/availability", "aroma/+/diffuser/state", "aroma/+/fan/state", "aroma/+/schedule/day/+", "aroma/+/cycle", "aroma/+/info"]
     static func command(mac: String, switchName: String) -> String { "aroma/\(mac)/\(switchName)/set" }
     static func scheduleSet(mac: String) -> String { "aroma/\(mac)/schedule/set" }
     static func scheduleRefresh(mac: String) -> String { "aroma/\(mac)/schedule/refresh" }
+    /// The retained message that holds what the diffuser says about itself, or nil unless `wifiMAC` is a Wi-Fi address (6 hex pairs, any separators).
+    static func infoTopic(wifiMAC: String) -> String? {
+        let digits = wifiMAC.lowercased().filter { $0.isHexDigit }
+        guard digits.count == 12, wifiMAC.filter({ !$0.isHexDigit && ![":", "-"].contains($0) }).isEmpty else { return nil }
+        return "aroma/\(digits)/info"
+    }
     static func statusWatch(mac: String) -> String { "aroma/\(mac)/status/watch" }
 
     /// "<day mask as 2 hex digits>:<the day's 45 bytes as 90 hex digits>", the form the bridge expects.
@@ -125,6 +131,7 @@ enum AromaTopics {
         case fan(mac: String, on: Bool)
         case scheduleDay(mac: String, day: Int, schedule: DaySchedule)
         case cycle(mac: String, payload: Data)
+        case info(mac: String, payload: Data)
     }
 
     /// Turns "aroma/<mac>/fan/state" + "ON" into a typed message; anything else is ignored.
@@ -141,6 +148,7 @@ enum AromaTopics {
         case (3, "availability"): return .availability(mac: mac, online: text == "online")
         case (4, "diffuser") where parts[3] == "state": return text == "ON" || text == "OFF" ? .diffuser(mac: mac, on: text == "ON") : nil
         case (3, "cycle"): return .cycle(mac: mac, payload: payload)
+        case (3, "info"): return .info(mac: mac, payload: payload)
         case (4, "fan") where parts[3] == "state": return text == "ON" || text == "OFF" ? .fan(mac: mac, on: text == "ON") : nil
         default: return nil
         }

@@ -212,7 +212,14 @@ final class DiffuserController: NSObject {
         self.connection = connection
     }
 
+    /// Once per connection: the model, firmware, serial and Wi-Fi address. They join the same one-at-a-time queue as everything else.
+    private func readDeviceInfo() {
+        send(.read(.deviceInfo))
+        send(.read(.wifiAddress))
+    }
+
     private func startRefreshing() {
+        readDeviceInfo()
         refreshTask?.cancel()
         refreshTask = Task { @MainActor in
             while !Task.isCancelled {
@@ -340,7 +347,9 @@ extension DiffuserController: CBPeripheralDelegate {
                 // The diffuser answers a write with its new state ("status" frames), which is always trusted. A plain read reply that
                 // arrives just after a command may have been requested before it, so it is ignored for a moment.
                 if frame.command == AromaFrame.Command.read.rawValue, let until = holdOff[frame.parameter], Date() < until { continue }
+                let infoBefore = status.info
                 status.apply(frame)
+                if let info = status.info, info != infoBefore { DeviceInfoCache.save(info) }
                 replyArrived(frame)
                 if frame.parameter == 0x16, frame.data == Array("NACK".utf8), pendingSave != nil {
                     saveResult = .failed("The diffuser refused the schedule."); pendingSave = nil

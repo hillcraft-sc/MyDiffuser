@@ -1,7 +1,7 @@
 # Aroma-Link diffuser BLE protocol (observed, not vendor-documented)
 
 Source: PacketLogger capture of AromaLink 3.0.9 (iOS) talking to a device advertising as `diffuser.A5.WIFI`
-(retail model Aromadd U5W; model string `A6/Pro300_2_SE`, fw `V1.0.20250419`). Checked on 26 frames: all checksums valid.
+(retail model Aromadd U5W; model string `A6/Pro300_2_SEG`, fw `V1.0.20250419`). Checked on 26 frames: all checksums valid.
 
 ## GATT
 Service FFF0. Write requests to FFF2 (handle 0x12). Replies as notifications on FFF1 (handle 0x17);
@@ -18,7 +18,19 @@ CMD 0x52 'R' read  -> device answers 52 PARAM <data>
 - 57 08 00/01  DIFFUSER off/on (device answered 53 08 00/01)   [confirmed from user's action order]
 - 57 03 00/10  FAN off/on (note: on = 0x10)  (device answered 53 03 00/10)
 - 52 01  -> "1234" + "diffuser.A5.WIFI"   (1234 = the device password the app shows on first use)
-- 52 03  -> 10          52 0d -> model "A6/Pro300_2_SE", fw "V1.0.20250419", serial
+- 52 03  -> 10          52 0d -> model "A6/Pro300_2_SEG", fw "V1.0.20250419", serial
+- 52 0d reply, MAPPED (2026-11-30, read over Bluetooth): 57 bytes = model (20 bytes, ASCII, zero-padded) + firmware (20 bytes, ASCII, zero-padded)
+  + 2 bytes not understood (01 02) + serial (15 ASCII digits). 52 0c = the Wi-Fi MAC (6 bytes), the same address the bridge sees in the client id.
+  An early version of these notes said the model ended in "SE": the last letter was lost; the field is "A6/Pro300_2_SEG".
+  The retail name (Aromadd U5W) is not in the reply: the model field is an internal code.
+- Over Wi-Fi the diffuser does NOT answer R 0d or R 0c (checked 2026-11-30 on bridge 0.1.16: both were sent, nothing came back, not even a NACK). Instead it announces
+  itself unprompted when it connects, with the bus message S f1 (observed 50 bytes): the Wi-Fi MAC (6), the serial (15 ASCII characters), then the firmware
+  ("V1.0.20250419"), a separator byte (02), and the model ("A6/Pro300_2_SEG"). The same values as the Bluetooth reply. The bridge publishes them as aroma/<mac>/info.
+  Seen only at the first activation (a vendor-server recording): on bridge 0.1.17, with an already-activated diffuser reconnecting, only the sys announcements
+  arrived (33, 77 and 109 bytes), no S f1 and no S06. The bridge (0.1.18) therefore reads the identity over Bluetooth itself (bridge/aroma_ble.py), or adopts what a phone stored. The vendor server never requests f1 (it only sends W10, W11, R25, R15, W15), so there is no known way to ask for it.
+- The diffuser also announces on the `sys` channel when it connects: 33-, 77- and 109-byte messages. The 109-byte one is a list of labeled text fields about the Wi-Fi
+  module (readable pieces: "FC41D", "1.0.5app", "MCU:1", "2.10.3" and a capabilities string); not decoded further. The 77-byte one carries a long token
+  and must never be logged or published.
 - 57 17 07ea 0b 1d 07 37 15 07  time sync: year(BE16) month day hour min sec weekday
 - 52 15  read schedule;  57 16 <0x40> <slots...>  write schedule. Slot fields seen: start h,m / end h,m /
   work seconds (BIG-endian 16-bit, 10 = 0x000a) / pause seconds (BIG-endian, 60 = 0x003c). Full slot layout still to confirm.

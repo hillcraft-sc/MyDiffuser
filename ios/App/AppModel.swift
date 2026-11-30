@@ -66,6 +66,7 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 self?.evaluate()
+                if let self { self.shareWhatIsKnown() }
             }
         }
     }
@@ -124,6 +125,26 @@ final class AppModel {
             if case .connected = ble.connection { return true }
             return false
         }
+    }
+
+    /// Details read over Bluetooth are stored on the broker for the bridge, Home Assistant and every other phone. Details read this session always are;
+    /// details only remembered from earlier are offered just when the broker has none. (Never in demo mode.)
+    private func shareWhatIsKnown() {
+        #if DEBUG
+        if demo != nil { return }
+        #endif
+        if let live = ble.status.info { wifi.shareDeviceInfo(live) }
+        else if let remembered = DeviceInfoCache.load() { wifi.shareRememberedDeviceInfo(remembered) }
+    }
+
+    /// What the diffuser says about itself, for Settings: live from whichever route is in use, filled in from the last time we saw it.
+    var deviceInfo: DeviceInfo? {
+        #if DEBUG
+        if demo != nil { return .demo }
+        #endif
+        let live = route == .wifi ? wifi.deviceInfo : ble.status.info
+        let merged = (DeviceInfoCache.load() ?? DeviceInfo()).merging(live)
+        return merged.isEmpty ? nil : merged
     }
 
     /// What the schedule says about now, for the Control tab: the cycle in effect, or the next one. nil while no schedule is known.

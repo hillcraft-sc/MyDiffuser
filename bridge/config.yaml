@@ -1,5 +1,5 @@
 name: "MyDiffuser bridge"
-version: "0.1.14"
+version: "0.1.20"
 slug: aroma_link_bridge
 description: "Local MQTT bridge for Aroma-Link scent diffusers: shows them in Home Assistant without the vendor's cloud or app."
 url: "https://github.com/hillcraft-sc/mydiffuser"
@@ -10,6 +10,7 @@ init: false
 services:
   - mqtt:want
 host_network: true
+host_dbus: true
 map:
   - ssl:ro
 options:
@@ -22,6 +23,7 @@ options:
   device_port: 1890
   allowed_macs: ""
   activation_sys_hex: ""
+  bluetooth_info: true
 schema:
   ha_mqtt_host: str?
   ha_mqtt_port: port
@@ -32,3 +34,4 @@ schema:
   device_port: port
   allowed_macs: str?
   activation_sys_hex: str?
+  bluetooth_info: bool

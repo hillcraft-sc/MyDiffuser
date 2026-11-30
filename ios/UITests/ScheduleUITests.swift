@@ -337,5 +337,32 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertGreaterThan(back.height, back.width, "back to portrait")
         XCTAssertEqual(cardCount, before, "and the cards are still there after rotating back")
     }
+
+    // MARK: About this diffuser
+
+    /// The details the diffuser reports show in Settings, with the serial number and address hidden until tapped.
+    func testSettingsShowsWhatTheDiffuserReportsWithSecretsHidden() {
+        app.launchArguments = ["-demo", "-tab", "settings"]
+        app.launch()
+        let model = app.staticTexts["A6/Pro300_2_SEG"]
+        for _ in 0..<6 where !model.exists { app.swipeUp() }
+        XCTAssertTrue(model.waitForExistence(timeout: 10), "the model should show in Settings")
+        XCTAssertTrue(app.staticTexts["V1.0.20250419"].exists, "and the firmware")
+        let serial = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Serial number'")).firstMatch
+        let address = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wi-Fi address'")).firstMatch
+        for _ in 0..<4 where !(serial.exists && address.exists) { app.swipeUp() }          // the list only builds rows that have scrolled into view
+        if !(serial.exists && address.exists) { snap("about-missing"); try? app.debugDescription.write(toFile: shots + "/about-tree.txt", atomically: true, encoding: .utf8) }
+        XCTAssertTrue(serial.exists && address.exists, "both rows should be there")
+        XCTAssertFalse(serial.label.contains("123456789012345"), "the serial number must not show in full until tapped: \(serial.label)")
+        XCTAssertTrue(serial.label.contains("•••••••••••2345"), "it shows hidden, with only the last four characters: \(serial.label)")
+        XCTAssertFalse(address.label.uppercased().contains("AA:BB:CC:DD:EE:FF"), "the Wi-Fi address is hidden too: \(address.label)")
+        snap("about-hidden")
+
+        serial.tap()
+        XCTAssertTrue(serial.label.contains("123456789012345"), "tapping the serial number should reveal it: \(serial.label)")
+        snap("about-serial-shown")
+        serial.tap()
+        XCTAssertFalse(serial.label.contains("123456789012345"), "tapping again should hide it: \(serial.label)")
+    }
 }
 

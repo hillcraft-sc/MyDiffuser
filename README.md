@@ -19,6 +19,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 - **Home Assistant**: the diffuser and its fan appear as switches, a **Spray phase** sensor (spraying, resting or off) can drive your automations, and the schedule is available over MQTT. No vendor account, no cloud.
 - **An iPhone app**: on/off controls and a schedule screen designed like an alarm clock app (cards with times, day circles, spray and rest).
   Works over **Wi-Fi, with Bluetooth as the backup**, and picks the one that works.
+- **About the diffuser**: the app's Settings show the model, firmware version, serial number and Wi-Fi address the diffuser reports (the serial and address stay hidden until tapped). The diffuser only gives these over Bluetooth, so the bridge reads them in the background if its machine is in Bluetooth range, and otherwise a phone that has read them over Bluetooth shares them with the bridge and the other phones. The model and firmware also show on Home Assistant's device page.
 - **An offline alert**: a Home Assistant blueprint that notifies your phone when the diffuser has been unreachable for a while.
 
 ## How the pieces fit
@@ -40,7 +41,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 | Model | **U5W** (set name U5) |
 | Amazon | [ASIN B0DCJPK87K](https://www.amazon.com/dp/B0DCJPK87K) |
 | Bluetooth name | `diffuser.A5.WIFI` |
-| Model string the device reports | `A6/Pro300_2_SE`, firmware `V1.0.20250419` |
+| Model string the device reports | `A6/Pro300_2_SEG`, firmware `V1.0.20250419` |
 
 Match your own diffuser by the model on its box or label and by the Bluetooth name your phone sees.
 

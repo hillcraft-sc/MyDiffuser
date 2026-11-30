@@ -70,9 +70,9 @@ final class MQTTClient {
         if state == .connected, !filters.isEmpty { send(MQTT.subscribe(packetID: 1, filters: filters)) }
     }
 
-    func publish(_ topic: String, _ payload: String) {
+    func publish(_ topic: String, _ payload: String, retain: Bool = false) {
         guard state == .connected else { return }
-        send(MQTT.publish(topic: topic, payload: Data(payload.utf8)))
+        send(MQTT.publish(topic: topic, payload: Data(payload.utf8), retain: retain))
     }
 
     // MARK: Connection handling
