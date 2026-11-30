@@ -15,6 +15,7 @@ Wi-Fi password. Hide your Wi-Fi name, broker address and MAC address too if you 
 ## Running the tests
 
 - Bridge: `python3 -m unittest discover bridge/tests`
+- Provisioning tool: `python3 -m unittest discover -s tools/tests`
 - iPhone app: `cd ios && ./generate.sh`, then run the `MyDiffuser` scheme's tests in Xcode (or `xcodebuild test`). Demo-mode UI tests need
   nothing else; the live ones are skipped unless you provide your own broker details through environment variables (see `ios/README.md`).
 

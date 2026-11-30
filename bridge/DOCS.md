@@ -1,11 +1,11 @@
 # MyDiffuser bridge
 
-Status: v0.1, written for one diffuser (Aromadd U5W, which reports model A6/Pro300_2_SEG). Tested end to end on Home Assistant OS with the Mosquitto add-on.
+Status: written for one diffuser (the Aromadd U5W, which reports model A6/Pro300_2_SEG, firmware V1.0.20250419) and tested on it end to end, running daily on Home Assistant OS with the Mosquitto add-on 7.1.3. Other models and firmware are untested. Setup is in SETUP.md at the top of the repository.
 
 ## How it works
 The diffuser's Wi-Fi module is an MQTT client. After the vendor app sets it up, you point it at this add-on over Bluetooth instead of the
 vendor's cloud. The add-on speaks the diffuser's protocol (see PROTOCOL.md in the repository) and republishes it to your broker
-with Home Assistant discovery: a **Diffuser** switch, a **Fan** switch and an availability status.
+with Home Assistant discovery: a **Diffuser** switch, a **Fan** switch, a **Spray phase** sensor (spraying, resting, off), an availability status, the real model, firmware and serial number on the device page, and a diagnostic **Bluetooth signal** sensor (see *Bluetooth signal strength* below). The weekly schedule and the live spray phase are available over MQTT (topics below).
 
 ## Options
 | Option | Meaning |

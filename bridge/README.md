@@ -1,18 +1,20 @@
 # MyDiffuser bridge (Home Assistant add-on)
 
-Runs a small server that your Aroma-Link diffuser connects to *instead of* the vendor's cloud. It republishes the diffuser to your
-MQTT broker with Home Assistant discovery, so it appears as two switches: **Diffuser** and **Fan**.
+Runs a small server that your Aroma-Link / Aromadd Wi-Fi diffuser connects to *instead of* the vendor's cloud, and republishes the diffuser to your MQTT
+broker with Home Assistant discovery. On one device page in Home Assistant you get:
 
-Status: v0.1, tested only on a macOS development machine against Home Assistant OS's Mosquitto broker. The add-on packaging
-(config.yaml, Dockerfile, run.sh) is not yet tested inside Home Assistant.
+- **Diffuser** and **Fan** switches
+- a **Spray phase** sensor (`spraying`, `resting` or `off`), kept right without polling the diffuser hard
+- the diffuser's real **model, firmware and serial number** on the device page
+- a diagnostic **Bluetooth signal** sensor, once the add-on has heard the diffuser by Bluetooth
+- the weekly schedule and the live spray phase over MQTT, which the iPhone app uses
 
-## Setup (once per diffuser)
-1. Run the vendor app's Wi-Fi setup so the diffuser joins your 2.4 GHz network (SSID and password each at most 20 bytes).
-2. Start this add-on. It uses the host's network and listens on port 1890 (the `device_port` option; keep it off 1883/1884, which Mosquitto uses).
-3. Point the diffuser at it over Bluetooth with `tools/provision.swift` (macOS), using a local `config.local.env`
-   (see `config.example.env`): `MQTT_HOST` = the machine running the add-on, `MQTT_PORT` = 1890.
-   The username and password fields are not checked by the bridge (the diffuser sends its own token), so keep the real broker
-   login out of that file. Keep the bridge on a trusted network and set `allowed_macs` to your diffuser's MAC.
-4. The diffuser connects within a minute or two and appears in Home Assistant.
+**Status:** running day to day on Home Assistant OS (a Raspberry Pi) with the Mosquitto broker app 7.1.3 and one diffuser (the Aromadd U5W, firmware
+`V1.0.20250419`). It has not been tried on other diffuser models, other firmware, or other Home Assistant installation types (the add-on form needs
+Home Assistant OS or Supervised; elsewhere you can run `aroma_bridge.py` directly, see Route A in the setup guide).
 
-Not covered yet: schedule editing, status sensors, and multiple-diffuser testing.
+**Setup starts in [`SETUP.md`](../SETUP.md)** at the top of the repository: it covers installing the broker, the vendor app's first Wi-Fi setup, the one-time
+capture of the activation message, installing this add-on, and pointing the diffuser at it. Every option and MQTT topic is in [`DOCS.md`](DOCS.md) next to this file.
+
+The short version: set the diffuser up with the vendor app, capture its activation message once, install this add-on with `device_port` 1890 (not 1883 or
+1884, which Mosquitto uses), then point the diffuser at the add-on over Bluetooth with `tools/provision.py` (any computer) or `tools/provision.swift` (Mac).

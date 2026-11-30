@@ -8,6 +8,7 @@ the Python ones use only the standard library unless noted). You do not need any
 | File | What it does |
 | --- | --- |
 | `make-broker-cert.sh` | Makes a self-signed certificate for your broker (for the optional encrypted connection, Step 5 in `SETUP.md`) and prints its fingerprint. Writes to `broker-cert/`, which git ignores. |
+| `provision.py` | The same as `provision.swift` for **any computer with Bluetooth** (macOS, Linux, Windows; `pip install bleak`). `--check` only reads from the diffuser, so you can prove Bluetooth works before changing anything. |
 | `provision.swift` | Points the diffuser at your Wi-Fi and your own MQTT broker over Bluetooth. Run it without `--send` first: it only checks your config. |
 | `mqtt_fixup_proxy.py` | The diffuser's login packet breaks the MQTT rules (it sends a password but no user name), which many brokers refuse. This proxy repairs it and forwards to your real broker. |
 | `extract_activation.py` | Pulls the vendor server's "activation" message out of a log written by `mqtt_fixup_proxy.py` in pass-through mode. The diffuser needs it once before it talks. |

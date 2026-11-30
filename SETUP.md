@@ -9,6 +9,11 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
   Other models or firmware may behave differently. `PROTOCOL.md` records exactly what was observed and what is still unknown.
 - It was tested with Home Assistant OS and the Mosquitto broker app 7.1.3, an iPhone on iOS 17+, and a Mac with Xcode.
 - The diffuser's own connection to the bridge is **not encrypted** (its firmware only speaks plain MQTT), and the app's connection to your broker is plain unless you switch on TLS (Step 5). Use it on a trusted home network and never expose the broker or the bridge to the internet.
+- **The iPhone app is built by you, with Xcode on a Mac: there is no App Store version, and no Android app.** To my knowledge, an app installed from Xcode with a *free* Apple ID stops opening after about
+  7 days and has to be reinstalled (a paid Apple Developer account lasts a year). Home Assistant works the same for everyone, whatever phone you have.
+- **Activation needs the vendor's cloud once.** Route B captures an "activation" message that the vendor's server sends while the vendor app does the first setup. If the vendor's service ever stops working, a
+  diffuser that has not been through it cannot be activated this way. I also do not know whether a message captured from one diffuser activates another (it was only ever replayed to the same one), so capture your own.
+  Route A needs no capture if your diffuser is still activated from its setup with the vendor.
 - Your capture files and the activation message (below) contain private material (your Wi-Fi password, a vendor-issued token). **Never commit or share them.**
   The repository's `.gitignore` already excludes the usual names.
 
@@ -21,7 +26,8 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
 | Home Assistant with the **MQTT integration** (optional but the point of the bridge) | the Diffuser and Fan switches and a **Spray phase** sensor (`spraying`, `resting` or `off`) appear automatically |
 | A machine that stays on, to run the **bridge** | as a Home Assistant add-on, or any machine with Python 3 |
 | A **DNS server you control** (AdGuard Home, Pi-hole, a router with custom DNS) | to point the diffuser's server name at the bridge |
-| A **Mac with Xcode** | to build the iPhone app, and (route B) to point the diffuser at your bridge over Bluetooth |
+| A **Mac with Xcode** | to build the iPhone app (skip it if you only want Home Assistant) |
+| A computer with **Bluetooth** (macOS, Linux or Windows) | for Route B, to point the diffuser at your bridge: `tools/provision.py` works on any of them, `tools/provision.swift` only on a Mac |
 
 ## How it works
 
@@ -39,6 +45,15 @@ to forget that when its server address is changed. So there are two ways in:
 
 Route B is what the author runs every day. Route A was tested briefly with the bridge on a Mac. Pick A if you have a spare machine; B if your Home Assistant
 box is the only thing you have.
+
+## Step 0: a broker, and a login for the bridge (skip if you already have these)
+
+The steps below assume Home Assistant OS. Any MQTT broker that accepts a username and password will do, but these are the names in Home Assistant (newer versions call add-ons "Apps").
+
+1. **Install the broker:** Settings > Add-ons (or Apps) > the add-on store > **Mosquitto broker** > Install, then Start, and turn on *Start on boot*.
+2. **Add the MQTT integration:** Settings > Devices & Services. Home Assistant normally offers to set up **MQTT** by itself once Mosquitto runs; accept it.
+3. **Make a login for the bridge and the phone app:** Settings > People > the **Users** tab (turn on *Advanced mode* in your own profile if you do not see it) > Add user, for example `diffuser`, with its own password, and consider *Can only log in from the local network*.
+   Mosquitto accepts Home Assistant users. You will use this login as `ha_mqtt_user` / `ha_mqtt_password` for the bridge and in the phone app. To limit what it can reach, read *Access control* in `bridge/DOCS.md` later.
 
 ## Step 1: set the diffuser up with the vendor app (both routes)
 
@@ -99,12 +114,15 @@ Note the diffuser's address on your network and its MAC address (shown later in 
    *When the add-on is updated, Home Assistant keeps your old option values: re-check `device_port` after an update.*
 4. Start it. The log should show `bridge listening for diffusers on :1890` and `HA broker connected`.
 
-**B3. Point the diffuser at the add-on, over Bluetooth.** This needs a Mac close to the diffuser.
+**B3. Point the diffuser at the add-on, over Bluetooth.** This needs a computer with Bluetooth close to the diffuser: a Mac (either tool below), or Linux or Windows (the Python tool).
 1. Quit the vendor app and anything else using Bluetooth with the diffuser (it takes one connection at a time).
 2. `cp config.example.env config.local.env` and fill in `WIFI_SSID`, `WIFI_PASSWORD` (the same network as Step 1), `MQTT_HOST` (your Home Assistant's address) and `MQTT_PORT=1890`.
    `MQTT_USER` and `MQTT_PASSWORD` are not checked by the bridge: use placeholders of 16 bytes or fewer, and **do not put your real broker password in this file**.
-3. `swiftc tools/provision.swift -o provision`, then `./provision config.local.env` (a dry run that validates the file), then `./provision config.local.env --send`.
-   If it says `timed out`, wait ten seconds and try again.
+3. Run one of these (they do the same thing, with the same config file):
+   - **Any computer:** `pip install bleak`, then `python3 tools/provision.py config.local.env` (a dry run that only validates the file), then `python3 tools/provision.py config.local.env --check` (connects and **only reads**: it proves Bluetooth works without changing anything), then `python3 tools/provision.py config.local.env --send`.
+   - **A Mac:** `swiftc tools/provision.swift -o provision`, then `./provision config.local.env` (dry run), then `./provision config.local.env --send`.
+
+   If it says `timed out`, wait ten seconds and try again. *Honest status:* the Python tool's frames are byte-for-byte identical to the Swift tool's and its read-only check has been run against a real diffuser, but the Swift tool is the one that has been used to send settings to a real diffuser.
 4. The diffuser connects within a few minutes. The add-on log shows `device <mac> connected`, then the activation message being sent, then the diffuser's states.
 
 To undo any of this, run the vendor app's Wi-Fi setup again: it points the diffuser back at the vendor's server.

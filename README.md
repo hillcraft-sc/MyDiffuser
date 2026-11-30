@@ -17,7 +17,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 ## What you get
 
 - **Home Assistant**: the diffuser and its fan appear as switches, a **Spray phase** sensor (spraying, resting or off) can drive your automations, and the schedule is available over MQTT. No vendor account, no cloud.
-- **An iPhone app**: on/off controls and a schedule screen designed like an alarm clock app (cards with times, day circles, spray and rest).
+- **An iPhone app**: on/off controls and a schedule screen designed like an alarm clock app (cards with times, day circles, spray and rest). You build and install it yourself with Xcode on a Mac (no App Store version, and no Android app); a free Apple ID's installs stop opening after about 7 days. Home Assistant on its own works for everyone.
   Works over **Wi-Fi, with Bluetooth as the backup**, and picks the one that works.
 - **About the diffuser**: the app's Settings show the model, firmware version, serial number and Wi-Fi address the diffuser reports (the serial and address stay hidden until tapped). The diffuser only gives these over Bluetooth, so the bridge reads them in the background if its machine is in Bluetooth range, and otherwise a phone that has read them over Bluetooth shares them with the bridge and the other phones. The model and firmware also show on Home Assistant's device page.
 - **An offline alert**: a Home Assistant blueprint that notifies your phone when the diffuser has been unreachable for a while.
@@ -31,7 +31,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 | [`ios/`](ios/README.md) | The iPhone app (SwiftUI), with unit and UI tests. |
 | [`blueprints/`](blueprints/automation/aroma_link/diffuser_offline.yaml) | The offline-alert automation for Home Assistant. |
 | [`PROTOCOL.md`](PROTOCOL.md) | What was decoded about the Bluetooth and Wi-Fi/MQTT protocols, and what is still unknown. |
-| [`tools/`](tools/README.md) | Helper programs used to set the diffuser up and to investigate it (macOS). |
+| [`tools/`](tools/README.md) | Helper programs used to set the diffuser up (any computer with Bluetooth, or a Mac) and to investigate it. |
 
 ## Tested hardware
 
