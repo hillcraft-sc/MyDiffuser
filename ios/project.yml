@@ -18,6 +18,8 @@ targets:
         CFBundleDisplayName: MyDiffuser
         UILaunchScreen: {}
         NSBluetoothAlwaysUsageDescription: Connects to your scent diffuser over Bluetooth to turn it on and off.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleURLTypes:
           - CFBundleURLName: com.hillcraft.MyDiffuser.setup
             CFBundleURLSchemes: [mydiffuser]

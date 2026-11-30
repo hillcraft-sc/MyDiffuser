@@ -289,4 +289,53 @@ final class ScheduleUITests: XCTestCase {
         app.open(URL(string: "mydiffuser://setup?v=1&host=evil.example%2F%40good.example&tls=0&user=u")!)
         XCTAssertFalse(app.navigationBars["Set up with these settings?"].waitForExistence(timeout: 3), "a link with a tricky address must be ignored")
     }
+
+    // MARK: Rotation
+
+    /// A tab, whether the system draws it in a bottom bar (iPhone) or a top bar (iPad).
+    private func tab(_ name: String) -> XCUIElement {
+        let inBar = app.tabBars.buttons[name]
+        return inBar.exists ? inBar : app.buttons[name].firstMatch
+    }
+
+    private func snapScreen(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: shots + "/\(name).png"))
+    }
+
+    /// The app supports landscape (and all four orientations on iPad). Rotating must really re-lay the screen out: the window turns wide, the
+    /// content stays inside it, and nothing is lost. (Checked by measuring, because screenshots of a rotated simulator are not reliable.)
+    func testRotatingToLandscapeAndBackRelaysTheScreens() {
+        launch(live: false)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'spray'")).firstMatch.waitForExistence(timeout: 20), "no schedule cards showed")
+        let before = cardCount
+        XCTAssertGreaterThan(before, 0)
+        let portrait = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(portrait.height, portrait.width, "starts in portrait")
+
+        for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(2)
+            let window = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(window.width, window.height, "the window must turn wide in landscape (\(orientation.rawValue))")
+            snapScreen("landscape-\(orientation.rawValue)-schedule")
+            XCTAssertEqual(app.state, .runningForeground)
+            XCTAssertEqual(cardCount, before, "the schedule cards must still be there in landscape")
+            let firstCard = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'spray'")).firstMatch.frame
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(firstCard.insetBy(dx: 1, dy: 1)), "a card must sit inside the window, not off its edge: \(firstCard) vs \(window)")
+
+            tab("Control").tap(); sleep(1); snapScreen("landscape-\(orientation.rawValue)-control")
+            XCTAssertTrue(app.staticTexts["Diffuser"].exists || app.navigationBars["Diffuser"].exists, "the Control screen must show in landscape")
+            tab("Settings").tap(); sleep(1); snapScreen("landscape-\(orientation.rawValue)-settings")
+            XCTAssertTrue(app.staticTexts["Appearance"].exists, "the Settings screen must show in landscape")
+            tab("Schedule").tap(); sleep(1)
+            XCTAssertEqual(cardCount, before)
+        }
+
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        let back = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(back.height, back.width, "back to portrait")
+        XCTAssertEqual(cardCount, before, "and the cards are still there after rotating back")
+    }
 }
+
