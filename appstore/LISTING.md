@@ -19,7 +19,7 @@ Field limits are Apple's; the counts were checked when this was written.
 | App Privacy ("nutrition label") | **Data Not Collected** (the app collects nothing: see the Privacy page) |
 | Export compliance | The build declares `ITSAppUsesNonExemptEncryption = NO` (only Apple's built-in TLS and hashing). Confirm that yourself if asked. |
 | Sign-in required | **No** (there is no account) |
-| Screenshots | iPhone 6.9" and iPad 13" in `screenshots/` (see below) |
+| Screenshots | iPhone 6.3" and 6.9" and iPad 13" in `screenshots/` (see below) |
 
 ## Description (max 4000)
 
@@ -50,7 +50,16 @@ First release.
 
 ## Screenshots
 
-- `screenshots/iphone-6.9/` are 1320 x 2868 (the 6.9" size, which Apple scales down for smaller iPhones). Upload them in the numbered order: control, schedule, editor, then the two dark ones.
-- `screenshots/ipad-13/` are 2064 x 2752 (13" iPad). Only needed if the app stays iPhone and iPad. See the note in `REVIEW-NOTES.md` about limiting it to iPhone.
-- They are made in the simulator with the built-in demo, with the status bar set to 9:41 and a full battery. Capture them again if the screens change: build for the simulator, boot the device, install the app, then
+App Store Connect has a separate upload area for each screen size, and each area accepts only exact pixel sizes. Use the folder that matches the area you are in:
+
+| Folder | Size | App Store Connect area |
+|---|---|---|
+| `screenshots/iphone-6.3/` | 1206 x 2622 | iPhone **6.1" or 6.3"** displays (it also accepts 1179 x 2556, 2622 x 1206 and 2556 x 1179) |
+| `screenshots/iphone-6.9/` | 1320 x 2868 | iPhone **6.9"** displays |
+| `screenshots/ipad-13/` | 2064 x 2752 | **iPad 13"** displays (only needed because the app supports iPad) |
+
+- Upload each set in the numbered order. They have no transparency (App Store Connect can reject images with an alpha channel).
+- They are made in the simulator with the built-in demo, with the status bar set to 9:41 and a full battery. Capture them again if the screens change: build for the simulator, boot the device (iPhone 17 is the 6.3" size, iPhone 17 Pro Max the 6.9" size, iPad Pro 13-inch the iPad size), install the app, then
+  `xcrun simctl status_bar <device> override --time 9:41 --batteryState charged --batteryLevel 100`, launch with `-demo -tab control` (or `schedule`, or `-tab schedule -editFirst`), and `xcrun simctl io <device> screenshot file.png`. The `-demo` and `-tab` launch options exist only in debug builds.
+  Simulator screenshots carry an alpha channel, so flatten them before uploading (for example by re-saving them through Core Graphics with no alpha).
   `xcrun simctl status_bar <device> override --time 9:41 --batteryState charged --batteryLevel 100`, launch with `-demo -tab control` (or `schedule`, or `-tab schedule -editFirst`), and `xcrun simctl io <device> screenshot file.png`. The `-demo` and `-tab` launch options exist only in debug builds.
