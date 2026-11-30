@@ -43,5 +43,29 @@ class Validation(unittest.TestCase):
         zero_pause = bytearray(REAL_DAY); zero_pause[7:9] = (0).to_bytes(2, "big")
         self.assertFalse(b.valid_day_block(bytes(zero_pause)))
 
+
+class BrokerTlsOption(unittest.TestCase):
+    def cfg(self, **env):
+        import importlib
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try: return b.load_config()
+        finally:
+            for k, v in old.items():
+                if v is None: os.environ.pop(k, None)
+                else: os.environ[k] = v
+
+    def test_off_by_default(self):
+        c = self.cfg(HA_MQTT_HOST="broker")
+        self.assertFalse(c['tls']); self.assertEqual(c['ca_file'], '')
+
+    def test_on_with_a_certificate_file(self):
+        for value in ('true', 'True', '1', 'yes'):
+            c = self.cfg(HA_MQTT_HOST="broker", HA_MQTT_TLS=value, HA_MQTT_CA_FILE=" /ssl/broker.pem ")
+            self.assertTrue(c['tls'], value); self.assertEqual(c['ca_file'], '/ssl/broker.pem')
+
+    def test_false_means_off(self):
+        self.assertFalse(self.cfg(HA_MQTT_HOST="broker", HA_MQTT_TLS="False")['tls'])
+
 if __name__ == "__main__":
     unittest.main()

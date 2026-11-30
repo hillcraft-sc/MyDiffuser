@@ -49,11 +49,12 @@ final class AppModel {
         #if DEBUG
         // Simulator testing only: broker details come from a private file in the app's own folder, read once and deleted.
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-resetWiFiSettings") { wifi.forgetSettings() }          // tests start from a clean slate, whatever an earlier run left
         let given = args.firstIndex(of: "-debugBrokerFile").flatMap { $0 + 1 < args.count ? URL(fileURLWithPath: args[$0 + 1]) : nil }
         if let file = given ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("debug-broker.json") {
             if let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: String],
                let host = json["host"], let user = json["user"], let password = json["password"] {
-                wifi.save(host: host, port: "1883", username: user, password: password)
+                wifi.save(host: host, port: json["port"] ?? "1883", username: user, password: password, useTLS: json["tls"] == "true")
                 try? FileManager.default.removeItem(at: file)
             }
         }

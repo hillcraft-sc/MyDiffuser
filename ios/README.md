@@ -21,4 +21,4 @@ The same client is also exercised from the Mac by `tools/mqtt_roundtrip`.
 
 UI tests (`UITests/`) tap through the screens in the simulator: demo mode needs nothing; the live variant needs `TEST_RUNNER_AROMA_DEBUG_FILE` (a private file with the broker details), and only looks and cancels.
 
-Not done yet: encrypted (TLS) broker connections, a second diffuser.
+Encrypted (TLS) broker connections are supported: a certificate the phone trusts connects as is, and a self-made one (see `tools/make-broker-cert.sh`) is pinned by its fingerprint after you confirm it. Not done yet: a second diffuser.

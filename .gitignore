@@ -17,3 +17,9 @@ __pycache__/
 ios/*.xcodeproj/
 xcuserdata/
 DerivedData/
+
+# Certificates and private keys made by tools/make-broker-cert.sh: never commit these
+broker-cert/
+*.key
+*.p12
+*.pem

@@ -7,6 +7,7 @@ up as two switches (Diffuser, Fan). It never talks to the vendor's cloud.
 
 Configuration (environment variables, a JSON file at /data/options.json when run as a Home Assistant add-on, or --env FILE):
   HA_MQTT_HOST / HA_MQTT_PORT / HA_MQTT_USER / HA_MQTT_PASSWORD    your broker (add-on: filled in automatically)
+  HA_MQTT_TLS (true/false), HA_MQTT_CA_FILE                        encrypt the connection to the broker; the file is the CA or self-signed certificate to trust
   DEVICE_PORT       port the diffuser connects to (default 1890)
   ALLOWED_MACS      optional comma list of diffuser MAC addresses to accept (12 hex digits each); empty = accept any
   DISCOVERY_PREFIX  Home Assistant discovery prefix (default homeassistant)
@@ -14,7 +15,7 @@ Configuration (environment variables, a JSON file at /data/options.json when run
                     after its server address changes until it receives it; the bridge sends it every time the diffuser connects.
   One-time alternative: publish the same hex to the topic aroma/<mac>/activate on your broker.
 """
-import json, os, socket, struct, sys, threading, time
+import json, os, socket, ssl, struct, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aroma_bus
 import paho.mqtt.client as mqtt
@@ -26,11 +27,12 @@ def load_config():
         for l in open(sys.argv[sys.argv.index('--env') + 1]):
             l = l.strip()
             if l and not l.startswith('#') and '=' in l: k, v = l.split('=', 1); cfg[k] = v
-    for k in ('HA_MQTT_HOST','HA_MQTT_PORT','HA_MQTT_USER','HA_MQTT_PASSWORD','DEVICE_PORT','ALLOWED_MACS','DISCOVERY_PREFIX','ACTIVATION_SYS_HEX'):
+    for k in ('HA_MQTT_HOST','HA_MQTT_PORT','HA_MQTT_USER','HA_MQTT_PASSWORD','HA_MQTT_TLS','HA_MQTT_CA_FILE','DEVICE_PORT','ALLOWED_MACS','DISCOVERY_PREFIX','ACTIVATION_SYS_HEX'):
         if k in os.environ: cfg[k] = os.environ[k]
     pick = lambda *ks: next((cfg[k] for k in ks if cfg.get(k)), '')
     return dict(host=pick('HA_MQTT_HOST', 'UPSTREAM_MQTT_HOST'), port=int(pick('HA_MQTT_PORT') or 1883),
                 user=pick('HA_MQTT_USER', 'MQTT_USER'), password=pick('HA_MQTT_PASSWORD', 'MQTT_PASSWORD'),
+                tls=pick('HA_MQTT_TLS').strip().lower() in ('1', 'true', 'yes', 'on'), ca_file=pick('HA_MQTT_CA_FILE').strip(),
                 device_port=int(pick('DEVICE_PORT') or 1890), prefix=pick('DISCOVERY_PREFIX') or 'homeassistant',
                 allowed={m.strip().lower().replace(':', '') for m in pick('ALLOWED_MACS').split(',') if m.strip()},
                 activation=pick('ACTIVATION_SYS_HEX').strip().lower())
@@ -250,6 +252,9 @@ def main():
     global CLIENT
     if not CFG['host']: sys.exit("no broker configured (HA_MQTT_HOST)")
     CLIENT = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id='aroma-bridge-' + BRIDGE_ID)
+    if CFG['tls']:                                   # encrypted connection to the broker; ca_file = the CA (or the self-signed certificate) to trust
+        if CFG['ca_file'] and not os.path.exists(CFG['ca_file']): sys.exit(f"ha_mqtt_ca_file not found: {CFG['ca_file']}")
+        CLIENT.tls_set(ca_certs=CFG['ca_file'] or None, tls_version=ssl.PROTOCOL_TLS_CLIENT)   # explicit: older paho defaults name a constant newer Pythons removed
     CLIENT.username_pw_set(CFG['user'], CFG['password']); CLIENT.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
     CLIENT.on_connect, CLIENT.on_message = on_connect, on_message
     CLIENT.connect(CFG['host'], CFG['port'], 60); CLIENT.loop_start()

@@ -8,7 +8,7 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
 - It was developed against **one diffuser, the Aromadd U5W**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SE`, firmware `V1.0.20250419`.
   Other models or firmware may behave differently. `PROTOCOL.md` records exactly what was observed and what is still unknown.
 - It was tested with Home Assistant OS and the Mosquitto broker app 7.1.3, an iPhone on iOS 17+, and a Mac with Xcode.
-- The connections are **not encrypted** (plain MQTT). Use it on a trusted home network and never expose the broker or the bridge to the internet.
+- The diffuser's own connection to the bridge is **not encrypted** (its firmware only speaks plain MQTT), and the app's connection to your broker is plain unless you switch on TLS (Step 5). Use it on a trusted home network and never expose the broker or the bridge to the internet.
 - Your capture files and the activation message (below) contain private material (your Wi-Fi password, a vendor-issued token). **Never commit or share them.**
   The repository's `.gitignore` already excludes the usual names.
 
@@ -145,6 +145,29 @@ A blueprint in this repo turns that into a phone notification through the Home A
 
 You get one notification when it has been offline that long, and, if you leave the option on, one when it is back.
 
+## Step 5 (optional): encrypt the connection between the app and your broker
+
+By default the app talks to your broker over plain MQTT, so the broker password and your commands cross your Wi-Fi unencrypted. This turns on TLS for
+that link. **It does not encrypt the diffuser's own connection to the bridge**: the diffuser's firmware only speaks plain MQTT, so that link stays as it is
+(another reason it belongs on a separate network such as a guest Wi-Fi). The bridge add-on and Mosquitto run on the same machine, so that link needs no encryption.
+
+1. **Make a certificate**, on your Mac, for the address you type into the app (and any name you also use):
+   `tools/make-broker-cert.sh 192.168.1.20 homeassistant.local`. It writes `broker-cert/mydiffuser-broker.pem` and `.key` (git ignores the folder; keep the
+   key private) and prints the certificate's **fingerprint**. Skip this if your broker already has a certificate your phone trusts (for example a Let's Encrypt one for a name that
+   resolves to your broker on your home network): use it as it is.
+2. **Copy the two files** to your Home Assistant's `/ssl` folder (with the Samba share add-on's `ssl` share, or `scp` through the SSH add-on).
+3. In the **Mosquitto broker** add-on's Configuration, set `certfile` to `mydiffuser-broker.pem` and `keyfile` to `mydiffuser-broker.key`, then restart it. The add-on's log should
+   say it is listening on 8883, and its Documentation tab lists the exact options for your version. Port 1883 keeps working for everything else you have.
+4. In the app's **Settings**: switch on **Encrypt the connection (TLS)** (the port changes to 8883) and tap **Save and connect**.
+   - With a certificate your phone already trusts, it just connects.
+   - With the one you made, the app stops and shows the certificate's **fingerprint**. Check that it is exactly what the script printed, then tap
+     **Trust this certificate and connect**. From then on the app accepts only that certificate; if it ever changes, the app refuses and tells you.
+     (**Forget this certificate** in Settings clears it. A new broker address never inherits trust from the old one.)
+
+The restricted `diffuser` user and its password work the same way. If the bridge add-on talks to a broker on **another machine**, it can use TLS too: set
+`ha_mqtt_host` and `ha_mqtt_port` (usually 8883) yourself, switch on `ha_mqtt_tls`, and for a self-made certificate put the certificate file in `/ssl` and name it in
+`ha_mqtt_ca_file` (for example `/ssl/mydiffuser-broker.pem`). The certificate must be for the host name you set.
+
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |
@@ -166,8 +189,8 @@ You get one notification when it has been offline that long, and, if you leave t
 ## Limits worth knowing
 
 - Verified on one diffuser model (the Aromadd U5W). The day numbering, activation behaviour and message formats are recorded in `PROTOCOL.md`, with the evidence for each.
-- Unencrypted MQTT; the device-facing port accepts any client that connects (set `allowed_macs`); the restricted broker user can still publish elsewhere.
-- Not covered yet: a second diffuser (untested), encrypted broker connections, notifications when the diffuser goes offline.
+- The diffuser-to-bridge link is unencrypted MQTT (a firmware limit); the device-facing port accepts any client that connects (set `allowed_macs`); the restricted broker user can still publish elsewhere.
+- Not covered yet: a second diffuser (untested).
 
 ## Working on it
 

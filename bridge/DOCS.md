@@ -13,6 +13,7 @@ with Home Assistant discovery: a **Diffuser** switch, a **Fan** switch and an av
 | `ha_mqtt_host`, `ha_mqtt_port`, `ha_mqtt_user`, `ha_mqtt_password` | Your broker. Leave the host empty to use the Home Assistant MQTT service (`core-mosquitto`) with the add-on's full-access service login. Fill all four in to use a restricted user (recommended, see Access control). |
 | `device_port` | Port the diffuser connects to. The add-on uses the host network, so pick one that is free. **Not 1883 or 1884 (Mosquitto).** Default 1890. |
 | `allowed_macs` | Diffuser MAC addresses (12 hex digits, comma separated). Empty accepts any device that connects. |
+| `ha_mqtt_tls`, `ha_mqtt_ca_file` | Encrypt the connection to the broker. Off by default: the add-on and the Home Assistant Mosquitto add-on run on the same machine, so it matters mostly for a broker on **another machine**. Set `ha_mqtt_host` and `ha_mqtt_port` (usually 8883) yourself; the certificate must be for that host name. `ha_mqtt_ca_file` is the CA, or the self-signed certificate itself, to trust (a file in `/ssl`, for example `/ssl/mydiffuser-broker.pem`); leave it empty to use the normal public certificate authorities. The diffuser's own link to this add-on stays unencrypted (its firmware cannot do TLS). |
 | `activation_sys_hex` | See Activation. |
 
 ## Activation (important)

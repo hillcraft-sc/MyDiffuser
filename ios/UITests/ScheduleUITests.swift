@@ -138,6 +138,34 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertEqual(cardCount, 3, "saving an edit must not duplicate the schedule: the demo week has exactly three")
     }
 
+    // MARK: Encrypted broker connection
+
+    /// Needs a local TLS stand-in broker (tools/mqtt_tls_standin.py with a certificate from tools/make-broker-cert.sh) and a private debug file
+    /// (TEST_RUNNER_AROMA_TLS_DEBUG_FILE) holding {"host", "port", "tls": "true", "user", "password"} for it, and TEST_RUNNER_AROMA_TLS_FINGERPRINT.
+    func testTrustingAnUnknownCertificateThroughTheSettingsScreen() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let file = env["AROMA_TLS_DEBUG_FILE"], let fingerprint = env["AROMA_TLS_FINGERPRINT"] else {
+            throw XCTSkip("No TLS stand-in broker in the environment; skipping.")
+        }
+        app.launchArguments = ["-tab", "settings", "-resetWiFiSettings", "-debugBrokerFile", file]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Confirm this certificate"].waitForExistence(timeout: 15), "an unknown certificate should ask to be confirmed")
+        XCTAssertTrue(app.staticTexts[fingerprint].exists, "the fingerprint shown must be the certificate's real one")
+        snap("tls-needs-trust")
+        app.buttons["Trust this certificate and connect"].tap()
+        XCTAssertTrue(app.staticTexts["Connected to the broker"].waitForExistence(timeout: 15), "after trusting it the app should connect")
+        let forget = app.buttons["Forget this certificate"]
+        for _ in 0..<4 where !forget.exists { app.swipeUp() }           // the trusted certificate is listed further down the screen
+        XCTAssertTrue(forget.waitForExistence(timeout: 5), "the trusted certificate should be listed")
+        snap("tls-connected")
+
+        forget.tap()                                                    // forgetting it must put the question back
+        XCTAssertTrue(app.staticTexts["Confirm this certificate"].waitForExistence(timeout: 15), "after forgetting, the certificate must need confirming again")
+        let remove = app.buttons["Remove Wi-Fi settings"]               // leave the simulator as we found it
+        for _ in 0..<5 where !remove.isHittable { app.swipeUp() }
+        remove.tap()
+    }
+
     // MARK: Appearance
 
     /// Average brightness (0 dark ... 1 light) of a strip of plain background near the middle of the screen.

@@ -10,6 +10,8 @@ final class WiFiController {
         case connecting
         case connected
         case failed(String)
+        /// Encryption is on and the broker's certificate is not one the phone trusts: the fingerprint is shown for you to confirm.
+        case needsTrust(fingerprint: String)
     }
 
     struct DeviceState: Equatable {
@@ -32,6 +34,7 @@ final class WiFiController {
 
     private enum Keys {
         static let host = "broker.host", port = "broker.port", user = "broker.user", mac = "broker.mac", password = "broker.password"
+        static let tls = "broker.tls", pin = "broker.pin"
     }
 
     init() {
@@ -43,13 +46,19 @@ final class WiFiController {
     var host: String { UserDefaults.standard.string(forKey: Keys.host) ?? "" }
     var port: String { UserDefaults.standard.string(forKey: Keys.port) ?? "1883" }
     var username: String { UserDefaults.standard.string(forKey: Keys.user) ?? "" }
+    var useTLS: Bool { UserDefaults.standard.bool(forKey: Keys.tls) }
+    /// The fingerprint of the self-made certificate you chose to trust (a public value, so it is not kept in the Keychain).
+    var pinnedFingerprint: String? { UserDefaults.standard.string(forKey: Keys.pin) }
     var hasPassword: Bool { KeychainStore.read(Keys.password) != nil }
     var isConfigured: Bool { !host.isEmpty && !username.isEmpty && hasPassword }
 
     /// Saves the broker settings (the password goes to the Keychain; an empty password keeps the one already saved) and reconnects.
-    func save(host: String, port: String, username: String, password: String) {
+    func save(host: String, port: String, username: String, password: String, useTLS: Bool = false) {
         let d = UserDefaults.standard
-        d.set(host.trimmingCharacters(in: .whitespaces), forKey: Keys.host)
+        let cleanHost = host.trimmingCharacters(in: .whitespaces)
+        if cleanHost != self.host { d.removeObject(forKey: Keys.pin) }          // a trusted certificate belongs to one broker address
+        d.set(useTLS, forKey: Keys.tls)
+        d.set(cleanHost, forKey: Keys.host)
         d.set(port.trimmingCharacters(in: .whitespaces), forKey: Keys.port)
         d.set(username.trimmingCharacters(in: .whitespaces), forKey: Keys.user)
         if !password.isEmpty { KeychainStore.write(password, account: Keys.password) }
@@ -59,7 +68,7 @@ final class WiFiController {
     func forgetSettings() {
         client?.disconnect(); client = nil
         let d = UserDefaults.standard
-        [Keys.host, Keys.port, Keys.user, Keys.mac].forEach { d.removeObject(forKey: $0) }
+        [Keys.host, Keys.port, Keys.user, Keys.mac, Keys.tls, Keys.pin].forEach { d.removeObject(forKey: $0) }
         KeychainStore.delete(Keys.password)
         devices = [:]; schedules = [:]; selectedMAC = nil; connection = .notConfigured
     }
@@ -70,13 +79,26 @@ final class WiFiController {
         guard client == nil else { return }
         guard isConfigured, let port = UInt16(port), let password = KeychainStore.read(Keys.password) else { connection = .notConfigured; return }
         let client = MQTTClient(.init(host: host, port: port, username: username, password: password,
-                                      clientID: "aroma-app-" + String(UUID().uuidString.prefix(8))))
+                                      clientID: "aroma-app-" + String(UUID().uuidString.prefix(8)),
+                                      security: useTLS ? .tls(pinnedFingerprint: pinnedFingerprint) : .plain))
         client.onState = { [weak self] state in self?.clientStateChanged(state) }
         client.onMessage = { [weak self] topic, payload in self?.received(topic, payload) }
         client.subscribe(AromaTopics.subscriptions)
         self.client = client
         connection = .connecting
         client.connect()
+    }
+
+    /// Trusts the certificate with this fingerprint (as shown to the user) and reconnects.
+    func trust(fingerprint: String) {
+        guard let pin = CertificateFingerprint.normalized(fingerprint) else { return }
+        UserDefaults.standard.set(pin, forKey: Keys.pin)
+        restart()
+    }
+
+    func forgetTrustedCertificate() {
+        UserDefaults.standard.removeObject(forKey: Keys.pin)
+        restart()
     }
 
     func restart() {
@@ -91,6 +113,7 @@ final class WiFiController {
         case .connected: connection = .connected
         case .connecting: connection = .connecting
         case .failed(let message): connection = .failed(message); markOffline()
+        case .needsTrust(let fingerprint): connection = .needsTrust(fingerprint: fingerprint); markOffline()
         case .disconnected: connection = isConfigured ? .connecting : .notConfigured
         }
     }

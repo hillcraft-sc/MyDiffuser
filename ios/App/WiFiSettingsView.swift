@@ -9,9 +9,13 @@ struct WiFiSettingsView: View {
     @State private var port = "1883"
     @State private var username = ""
     @State private var password = ""
+    @State private var useTLS = false
+    @State private var loaded = false
 
     var body: some View {
         Form {
+            if case .needsTrust(let fingerprint) = wifi.connection { trustSection(fingerprint) }       // first, so it cannot be missed
+
             Section {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppModel.Appearance.allCases) { Text($0.title).tag($0) }
@@ -22,16 +26,28 @@ struct WiFiSettingsView: View {
             Section {
                 TextField("Broker address (for example homeassistant.local)", text: $host)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Toggle("Encrypt the connection (TLS)", isOn: $useTLS)
                 TextField("Port", text: $port).keyboardType(.numberPad)
                 TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField(wifi.hasPassword ? "Password (saved; leave empty to keep)" : "Password", text: $password)
             } header: {
                 Text("MQTT broker")
             } footer: {
-                Text("This is the broker your Home Assistant uses. Use a login that can only reach the diffuser's topics. The connection is not encrypted, so use it only on your home network and never expose the broker to the internet.")
+                Text(useTLS
+                     ? "This is the broker your Home Assistant uses. Use a login that can only reach the diffuser's topics. The connection is encrypted (usually port 8883). A certificate your phone does not recognize, such as one you made yourself, is shown once so you can confirm it."
+                     : "This is the broker your Home Assistant uses. Use a login that can only reach the diffuser's topics. The connection is not encrypted, so use it only on your home network and never expose the broker to the internet.")
             }
 
             Section("Status") { statusRow }
+
+            if useTLS, let pinned = wifi.pinnedFingerprint {
+                Section {
+                    Text(pinned).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    Button("Forget this certificate") { wifi.forgetTrustedCertificate() }
+                } header: { Text("Trusted certificate") } footer: {
+                    Text("The app connects only to a broker that presents exactly this certificate.")
+                }
+            }
 
             if wifi.deviceList.count > 1 {
                 Section("Diffuser") {
@@ -43,18 +59,22 @@ struct WiFiSettingsView: View {
 
             Section {
                 Button("Save and connect") {
-                    wifi.save(host: host, port: port, username: username, password: password)
+                    wifi.save(host: host, port: port, username: username, password: password, useTLS: useTLS)
                     password = ""
                 }
                 .disabled(host.isEmpty || username.isEmpty || (password.isEmpty && !wifi.hasPassword))
                 if wifi.isConfigured {
-                    Button("Remove Wi-Fi settings", role: .destructive) { wifi.forgetSettings(); host = ""; username = ""; port = "1883" }
+                    Button("Remove Wi-Fi settings", role: .destructive) { wifi.forgetSettings(); host = ""; username = ""; port = "1883"; useTLS = false }
                 }
             }
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { host = wifi.host; port = wifi.port; username = wifi.username }
+        .onAppear { host = wifi.host; port = wifi.port; username = wifi.username; useTLS = wifi.useTLS; loaded = true }
+        .onChange(of: useTLS) { _, on in                      // switching encryption on or off moves the standard port with it
+            guard loaded else { return }
+            if on, port == "1883" { port = "8883" } else if !on, port == "8883" { port = "1883" }
+        }
     }
 
     @ViewBuilder private var statusRow: some View {
@@ -66,6 +86,17 @@ struct WiFiSettingsView: View {
             Text(wifi.hasDevice ? (wifi.isOnline ? "The diffuser is online." : "The diffuser is offline.") : "Waiting for the diffuser to appear…")
                 .font(.footnote).foregroundStyle(.secondary)
         case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .needsTrust: Label("Waiting for you to confirm the certificate (at the top)", systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.orange)
+        }
+    }
+
+    private func trustSection(_ fingerprint: String) -> some View {
+        Section {
+            Label("Confirm this certificate", systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.orange)
+            Text(fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            Button("Trust this certificate and connect") { wifi.trust(fingerprint: fingerprint) }
+        } footer: {
+            Text("Your phone does not recognize the broker's certificate. If you made it yourself with tools/make-broker-cert.sh, trust it only if this fingerprint is exactly what the script printed. Otherwise do not connect.")
         }
     }
 }

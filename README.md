@@ -51,7 +51,7 @@ name, and in the activation message the diffuser expects, so expect some things 
 If you try it on a different model or firmware, please open an issue and say whether it worked, including the Bluetooth name your phone shows and the
 model string the diffuser reports. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for what to include, and what *not* to post.
 
-Known limits: connections to your broker are not encrypted (fine on a home network, not across the internet), and only the Aromadd U5W has been tried.
+Known limits: the diffuser's own link to the bridge is unencrypted (its firmware only speaks plain MQTT, so keep it on a separate network), the app-to-broker link can be encrypted with TLS (see `SETUP.md`), and only the Aromadd U5W has been tried.
 
 ## Disclaimer
 

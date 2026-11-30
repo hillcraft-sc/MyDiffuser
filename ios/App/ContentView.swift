@@ -67,6 +67,7 @@ struct ContentView: View {
             case .notConfigured: Button { tab = .settings } label: { Label("Set up Wi-Fi control", systemImage: "wifi") }
             case .connecting: Label("Connecting over Wi-Fi…", systemImage: "arrow.triangle.2.circlepath")
             case .failed(let message): Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case .needsTrust: Button { tab = .settings } label: { Label("Confirm the broker's certificate", systemImage: "lock.trianglebadge.exclamationmark") }
             case .connected:
                 if model.wifi.isOnline { Label("Connected over Wi-Fi", systemImage: "wifi").foregroundStyle(.green) }
                 else { Label(model.wifi.hasDevice ? "The diffuser is offline on Wi-Fi" : "Waiting for the diffuser…", systemImage: "wifi.exclamationmark").foregroundStyle(.orange) }
