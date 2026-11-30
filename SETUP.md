@@ -5,7 +5,7 @@ over Wi-Fi with Bluetooth as a backup, without the vendor's cloud or apps.
 
 **Read this first**
 - This is an unofficial project, not affiliated with the vendor. It is for **your own device on your own network**.
-- It was developed against **one diffuser**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SE`, firmware `V1.0.20250419`.
+- It was developed against **one diffuser, the Aromadd U5W**: it advertises as `diffuser.A5.WIFI`, reports model `A6/Pro300_2_SE`, firmware `V1.0.20250419`.
   Other models or firmware may behave differently. `PROTOCOL.md` records exactly what was observed and what is still unknown.
 - It was tested with Home Assistant OS and the Mosquitto broker app 7.1.3, an iPhone on iOS 17+, and a Mac with Xcode.
 - The connections are **not encrypted** (plain MQTT). Use it on a trusted home network and never expose the broker or the bridge to the internet.
@@ -165,7 +165,7 @@ You get one notification when it has been offline that long, and, if you leave t
 
 ## Limits worth knowing
 
-- Verified on one diffuser model. The day numbering, activation behaviour and message formats are recorded in `PROTOCOL.md`, with the evidence for each.
+- Verified on one diffuser model (the Aromadd U5W). The day numbering, activation behaviour and message formats are recorded in `PROTOCOL.md`, with the evidence for each.
 - Unencrypted MQTT; the device-facing port accepts any client that connects (set `allowed_macs`); the restricted broker user can still publish elsewhere.
 - Not covered yet: a second diffuser (untested), encrypted broker connections, notifications when the diffuser goes offline.
 

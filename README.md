@@ -30,12 +30,24 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 | [`PROTOCOL.md`](PROTOCOL.md) | What was decoded about the Bluetooth and Wi-Fi/MQTT protocols, and what is still unknown. |
 | [`tools/`](tools/README.md) | Helper programs used to set the diffuser up and to investigate it (macOS). |
 
+## Tested hardware
+
+| | |
+| --- | --- |
+| Manufacturer / brand | Aromadd |
+| Model | **U5W** (set name U5) |
+| Amazon | [ASIN B0DCJPK87K](https://www.amazon.com/dp/B0DCJPK87K) |
+| Bluetooth name | `diffuser.A5.WIFI` |
+| Model string the device reports | `A6/Pro300_2_SE`, firmware `V1.0.20250419` |
+
+Match your own diffuser by the model on its box or label and by the Bluetooth name your phone sees.
+
 ## Status
 
-Early, and tested on **one diffuser model only** (it advertises as `diffuser.A5.WIFI`, model `A6/Pro300_2_SE`). If you have a different model or
+Early, and tested on **this one diffuser model only**. If you have a different model or
 firmware, please open an issue and say whether it worked. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for what to include, and what *not* to post.
 
-Known limits: connections to your broker are not encrypted (fine on a home network, not across the internet), and only one diffuser has been tried.
+Known limits: connections to your broker are not encrypted (fine on a home network, not across the internet), and only the Aromadd U5W has been tried.
 
 ## Disclaimer
 

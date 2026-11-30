@@ -1,6 +1,6 @@
 # MyDiffuser bridge
 
-Status: v0.1, written for one diffuser (model A6/Pro300_2_SE). Tested end to end on Home Assistant OS with the Mosquitto add-on.
+Status: v0.1, written for one diffuser (Aromadd U5W, which reports model A6/Pro300_2_SE). Tested end to end on Home Assistant OS with the Mosquitto add-on.
 
 ## How it works
 The diffuser's Wi-Fi module is an MQTT client. After the vendor app sets it up, you point it at this add-on over Bluetooth instead of the

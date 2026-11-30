@@ -1,7 +1,7 @@
 # Aroma-Link diffuser BLE protocol (observed, not vendor-documented)
 
 Source: PacketLogger capture of AromaLink 3.0.9 (iOS) talking to a device advertising as `diffuser.A5.WIFI`
-(model string `A6/Pro300_2_SE`, fw `V1.0.20250419`). Checked on 26 frames: all checksums valid.
+(retail model Aromadd U5W; model string `A6/Pro300_2_SE`, fw `V1.0.20250419`). Checked on 26 frames: all checksums valid.
 
 ## GATT
 Service FFF0. Write requests to FFF2 (handle 0x12). Replies as notifications on FFF1 (handle 0x17);
