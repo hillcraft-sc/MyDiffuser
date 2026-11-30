@@ -12,6 +12,9 @@ targets:
     type: application
     platform: iOS
     sources: [App, Core]
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: App/Info.plist
       properties:
