@@ -47,6 +47,7 @@ box is the only thing you have.
 2. Put your phone on that same network, open the vendor app, and run its **Wi-Fi setup**. If the app says it found no devices, force-quit it and start
    the Wi-Fi setup first, without connecting over Bluetooth (the diffuser accepts only one Bluetooth connection at a time and stops advertising while connected).
 3. Wait until the app shows the diffuser online. This registers it with the vendor's cloud, which is what makes the vendor's server send the activation message.
+4. **If the vendor app offers a firmware update, do not install it** (see *Firmware* below). This project has only been tested on firmware `V1.0.20250419`.
 
 Note the diffuser's address on your network and its MAC address (shown later in the bridge log). The MAC is also the suffix of its MQTT client name.
 
@@ -272,6 +273,17 @@ file in the `ssl` folder and name it in `ha_mqtt_ca_file` (for example `/ssl/myd
 - Verified on one diffuser model (the Aromadd U5W). The day numbering, activation behaviour and message formats are recorded in `PROTOCOL.md`, with the evidence for each.
 - The diffuser-to-bridge link is unencrypted MQTT (a firmware limit); the device-facing port accepts any client that connects (set `allowed_macs`); the restricted broker user can still publish elsewhere.
 - Not covered yet: a second diffuser (untested).
+
+### Firmware
+
+- **MyDiffuser does not update the diffuser's firmware, and I recommend you do not update it either.** It shows the firmware version it reads (Settings > About this diffuser), and everything here
+  was built and tested on `V1.0.20250419`.
+- **Updates exist, but only in the vendor app.** From the vendor app's code (not from any traffic I recorded): it has a Bluetooth "Firmware upgrade" screen that asks the vendor's cloud for the
+  available firmware, downloads the file, and sends it to the diffuser over Bluetooth in start, data and end packets. Nothing about updates travels over Wi-Fi or MQTT, so this bridge can neither
+  start an update nor check for one.
+- **The risk is real and one-way.** A new firmware might change the protocol, the activation message, how the diffuser behaves with your own broker, or stop it working altogether, and a failed update can
+  leave the diffuser unusable. There is no way to go back. If you update anyway, expect to re-check everything (switches, schedule, the live phase, the details), and please open an issue with what changed.
+- **Avoid an accidental update:** once the diffuser works with the bridge, you do not need the vendor app again. If you open it and it says a new firmware is available, close it.
 
 ## Working on it
 

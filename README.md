@@ -51,6 +51,8 @@ Early, and tested on **this one diffuser model only**. Other Aromadd and Aroma-L
 *might* work, but that is **not verified**. Models can differ in features (a fan, the number of schedule slots, several oil channels), in their Bluetooth
 name, and in the activation message the diffuser expects, so expect some things to need changes.
 
+**Firmware:** only `V1.0.20250419` has been tested. This project cannot update the diffuser's firmware, and an update made with the vendor app might break local control (and cannot be undone), so I recommend not updating. See "Firmware" in [`SETUP.md`](SETUP.md).
+
 If you try it on a different model or firmware, please open an issue and say whether it worked, including the Bluetooth name your phone shows and the
 model string the diffuser reports. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for what to include, and what *not* to post.
 

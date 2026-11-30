@@ -199,3 +199,13 @@ reply that was requested before the command (ignore plain read replies for ~1.5 
   `<Monday-first day mask, 2 hex digits>:<90 hex digits>`) is Monday-first, like Bluetooth and the iPhone app.
 - Lesson: a test that makes both sides share one assumption cannot find a wrong assumption. The simulated diffuser in the bridge test now uses the
   Sunday-first numbering and the real values, and asserts the Monday-first result that Bluetooth showed.
+
+## Firmware updates (from the vendor app's code; never observed on the wire)
+
+- The Aroma-Link app (Flutter) contains `pages/bluetooth/OtaUpdatePageAromaLink` and the functions `getOtaList`, `downLoadOtaFile`, `getOtaUpdateStartPacket`, `getOtaUpdateSendPacket`,
+  `getOtaUpdateEndPacket` and `showOtaUpdateProgress`, a data model `OtaDto` (with `firmwareVersion` and `hasOta`), and a REST path `v1/app/version/ota`. The labels include "A new firmware version is available for your device",
+  "Downloading firmware" and "Firmware upgrade".
+- Reading that together: the phone asks the vendor's cloud for the firmware list, downloads the file, then writes it to the diffuser over Bluetooth in a start packet, many data packets and an end packet.
+  The packet formats were NOT decoded and no update was ever captured. In every recording the vendor server sent the diffuser only W10, W11, R25, R15 and W15 (plus the activation `sys` message), nothing update-related.
+- So there is no known Wi-Fi or MQTT update path, and this project deliberately does not implement one: it would mean reproducing the vendor's cloud API and an undocumented, unrecoverable Bluetooth transfer.
+
