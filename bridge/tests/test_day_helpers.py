@@ -256,6 +256,7 @@ class SharedInfo(unittest.TestCase):
         b.KNOWN_INFO.clear(); b.DEVICES.clear(); self.published = []
         b.publish = lambda topic, payload, retain=True: self.published.append((topic, payload))
         b.CFG = dict(b.CFG, prefix="homeassistant", bluetooth_info=True)
+        b.log = lambda *a, **k: None                                          # keep the test output quiet
         class D(b.Device):
             def __init__(inner, mac="aabbccddeeff"):
                 inner.mac = mac; inner.info = dict(b.KNOWN_INFO.get(mac, {})); inner.diag = {"sys": [], "bus": [], "bluetooth": []}; inner.state = {}; inner.ble_lock = __import__("threading").Lock()
@@ -307,6 +308,81 @@ class SharedInfo(unittest.TestCase):
             b.on_message(None, None, M)
         self.assertEqual(b.KNOWN_INFO, {})
 
+class SignalStrength(unittest.TestCase):
+    def test_a_plain_word_for_each_range(self):
+        for dbm, word in [(-40, "strong"), (-60, "strong"), (-61, "good"), (-70, "good"), (-71, "fair"), (-80, "fair"), (-81, "weak"), (-90, "weak"), (-91, "very weak"), (-100, "very weak")]:
+            self.assertEqual(aroma_ble.signal_quality(dbm), word, dbm)
+
+    def test_how_much_stronger_it_should_be(self):
+        self.assertEqual(aroma_ble.extra_db_wanted(-88), 13)
+        self.assertEqual(aroma_ble.extra_db_wanted(-75), 0)
+        self.assertEqual(aroma_ble.extra_db_wanted(-60), 0, "a signal that is already strong needs nothing")
+
+    def test_the_diag_message_records_the_best_and_latest_readings(self):
+        import json
+        class D(b.Device):
+            def __init__(self): self.mac = "aabbccddeeff"; self.diag = {"sys": [], "bus": [], "bluetooth": []}; self.info = {}
+        d = D(); published = []
+        saved = b.publish; saved_cfg = b.CFG; b.CFG = dict(b.CFG, prefix="homeassistant"); b.publish = lambda topic, payload, retain=True: published.append((topic, payload))
+        try:
+            d.note_signal(-88)
+            self.assertEqual(json.loads(published[-1][1])["signal"], {"bestDbm": -88, "lastDbm": -88, "quality": "weak", "extraDbWanted": 13})
+            d.note_signal(-95)                                                         # a worse moment: the best stays, the latest moves
+            self.assertEqual(json.loads(published[-1][1])["signal"], {"bestDbm": -88, "lastDbm": -95, "quality": "weak", "extraDbWanted": 13})
+            d.note_signal(-70)
+            self.assertEqual(json.loads(published[-1][1])["signal"], {"bestDbm": -70, "lastDbm": -70, "quality": "good", "extraDbWanted": 0})
+            count = len(published); d.note_signal(-70)
+            self.assertEqual(len(published), count, "a repeat of the same reading publishes nothing")
+            self.assertEqual(json.loads(published[-1][1])["bridge"], b.BRIDGE_VERSION)
+        finally: b.publish = saved; b.CFG = saved_cfg
+
+
+class SignalSensor(unittest.TestCase):
+    def setUp(self): SharedInfo.setUp(self)
+
+    def configs(self, suffix):
+        import json
+        return [json.loads(p) for topic, p in self.published if topic.endswith(suffix)]
+
+    def test_the_sensor_is_a_read_only_diagnostic_in_dbm(self):
+        dev = self.D()
+        cfg = b.signal_sensor_config(dev, "aroma/aabbccddeeff", b.ha_device(dev))
+        self.assertEqual((cfg["device_class"], cfg["unit_of_measurement"], cfg["entity_category"], cfg["state_class"]), ("signal_strength", "dBm", "diagnostic", "measurement"))
+        self.assertEqual(cfg["state_topic"], "aroma/aabbccddeeff/bluetooth/signal")
+        self.assertEqual(cfg["json_attributes_topic"], cfg["state_topic"], "the quality word and the dB wanted ride along as attributes")
+        self.assertEqual(cfg["value_template"], "{{ value_json.bestDbm }}")
+        self.assertNotIn("command_topic", cfg, "it can only be read")
+        self.assertEqual(cfg["unique_id"], "aroma_aabbccddeeff_bt_signal")
+        self.assertIn({"topic": "aroma/aabbccddeeff/availability"}, cfg["availability"])
+        self.assertEqual(cfg["device"]["identifiers"], b.ha_device(dev)["identifiers"], "it belongs to the diffuser's own device page")
+
+    def test_there_is_no_sensor_until_the_bridge_has_heard_the_diffuser(self):
+        dev = self.D()
+        b.discovery(dev)
+        self.assertEqual(self.configs("/bt_signal/config"), [], "no permanently empty sensor for someone whose Bluetooth does not work")
+        self.assertEqual(len(self.configs("/phase/config")), 1, "the other entities are unaffected")
+
+    def test_the_first_reading_creates_the_sensor_and_publishes_its_value(self):
+        import json
+        dev = self.D()
+        dev.note_signal(-86)
+        self.assertEqual(len(self.configs("/bt_signal/config")), 1)
+        state = [json.loads(p) for topic, p in self.published if topic == "aroma/aabbccddeeff/bluetooth/signal"]
+        self.assertEqual(state, [{"bestDbm": -86, "lastDbm": -86, "quality": "weak", "extraDbWanted": 11}])
+
+    def test_later_readings_update_the_value_without_recreating_the_sensor(self):
+        dev = self.D()
+        dev.note_signal(-86); dev.note_signal(-90); dev.note_signal(-80)
+        self.assertEqual(len(self.configs("/bt_signal/config")), 1, "created once")
+        values = [p for topic, p in self.published if topic == "aroma/aabbccddeeff/bluetooth/signal"]
+        self.assertEqual(len(values), 3)
+        self.assertEqual(__import__("json").loads(values[-1])["bestDbm"], -80)
+
+    def test_the_sensor_comes_back_with_every_later_discovery_so_a_home_assistant_restart_keeps_it(self):
+        dev = self.D(); dev.note_signal(-86); self.published.clear()
+        b.discovery(dev)
+        self.assertEqual(len(self.configs("/bt_signal/config")), 1)
+
 class BluetoothWorker(unittest.TestCase):
     def setUp(self):
         SharedInfo.setUp(self)
@@ -322,7 +398,7 @@ class BluetoothWorker(unittest.TestCase):
 
     def test_a_successful_read_is_applied_and_stops_the_retries(self):
         dev = self.D(); b.DEVICES[dev.mac] = dev; calls = []
-        async def fake(want_mac=None, log=None): calls.append(want_mac); return {"model": "M", "firmware": "F", "serial": "S", "wifiMac": "aa:bb:cc:dd:ee:ff"}, "read ok"
+        async def fake(want_mac=None, log=None): calls.append(want_mac); return {"model": "M", "firmware": "F", "serial": "S", "wifiMac": "aa:bb:cc:dd:ee:ff"}, "read ok", -62
         aroma_ble.read_identity = fake
         b.ble_info_worker(dev)
         self.assertEqual(calls, ["aabbccddeeff"], "it asks for this diffuser by its Wi-Fi address, and only once")
@@ -335,6 +411,21 @@ class BluetoothWorker(unittest.TestCase):
         b.ble_info_worker(dev)
         self.assertEqual(calls, [])
 
+    def test_the_signal_is_recorded_even_when_the_connection_fails(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev
+        async def fake(**k): return None, "found a diffuser but could not connect: TimeoutError", -88
+        aroma_ble.read_identity = fake
+        self.assertEqual(b.ble_attempt(dev), 'retry')
+        self.assertEqual(dev.diag["signal"]["quality"], "weak"); self.assertEqual(dev.diag["signal"]["extraDbWanted"], 13)
+        self.assertEqual(dev.diag["bluetooth"], ["found a diffuser but could not connect: TimeoutError"], "and the reason is still recorded")
+
+    def test_no_signal_reading_leaves_the_message_without_one(self):
+        dev = self.D(); b.DEVICES[dev.mac] = dev
+        async def fake(**k): return None, "no diffuser advertising (saw 3 other Bluetooth devices)", None
+        aroma_ble.read_identity = fake
+        b.ble_attempt(dev)
+        self.assertNotIn("signal", dev.diag)
+
     def test_the_schedule_repeats_its_last_gap_forever(self):
         self.assertEqual([b.ble_delay(i) for i in range(8)], [30, 300, 900, 3600, 21600, 21600, 21600, 21600])
 
@@ -343,7 +434,7 @@ class BluetoothWorker(unittest.TestCase):
         async def fake(**k):
             calls.append(1)
             if len(calls) == 7: del b.DEVICES[dev.mac]                     # the diffuser disconnects after the seventh try
-            return None, "no diffuser advertising (saw 4 other Bluetooth devices)"
+            return None, "no diffuser advertising (saw 4 other Bluetooth devices)", None
         aroma_ble.read_identity = fake
         b.ble_info_worker(dev)
         self.assertEqual(len(calls), 7, "it did not give up after the first five")
@@ -352,7 +443,7 @@ class BluetoothWorker(unittest.TestCase):
 
     def test_asking_for_a_refresh_reads_now_even_when_the_details_are_known(self):
         dev = self.D(); dev.info = {"model": "M", "firmware": "F", "serial": "S"}; b.DEVICES[dev.mac] = dev; calls = []
-        async def fake(**k): calls.append(1); return {"model": "M", "firmware": "F2", "serial": "S"}, "read ok"
+        async def fake(**k): calls.append(1); return {"model": "M", "firmware": "F2", "serial": "S"}, "read ok", -70
         aroma_ble.read_identity = fake
         started = []
         class Sync:
@@ -368,7 +459,7 @@ class BluetoothWorker(unittest.TestCase):
 
     def test_a_refresh_for_an_unknown_diffuser_or_with_bluetooth_off_does_nothing(self):
         calls = []
-        async def fake(**k): calls.append(1); return None, "x"
+        async def fake(**k): calls.append(1); return None, "x", None
         aroma_ble.read_identity = fake
         class M: topic = "aroma/aabbccddeeff/info/refresh"; payload = b"1"
         b.on_message(None, None, M)                                         # not connected
@@ -378,7 +469,7 @@ class BluetoothWorker(unittest.TestCase):
 
     def test_two_bluetooth_sessions_never_run_at_once(self):
         dev = self.D(); calls = []
-        async def fake(**k): calls.append(1); return None, "x"
+        async def fake(**k): calls.append(1); return None, "x", None
         aroma_ble.read_identity = fake
         dev.ble_lock.acquire()                                              # a session is already running
         self.assertEqual(b.ble_attempt(dev), 'retry'); self.assertEqual(calls, [])

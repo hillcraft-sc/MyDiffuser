@@ -34,7 +34,8 @@ Days are numbered from **Monday** (0 = Mon ... 6 = Sun); the bridge translates t
 | `aroma/<mac>/schedule/set` | you publish | `<day mask, 2 hex digits, bit 0 = Mon>:<90 hex digits>`; applies those slots to every day in the mask. Out-of-range values are refused. |
 | `aroma/<mac>/phase/state` | bridge publishes (retained, on change only) | `spraying`, `resting` or `off`: the state of the **Spray phase** sensor that Home Assistant discovers. The bridge follows the cycle by itself: it reads the status block, then again just after the phase should end (at least every 30 s), so a short spray is not missed. |
 | `aroma/<mac>/info` | bridge publishes (retained); a phone may publish it too | JSON about the diffuser itself: `{"firmware":"V1.0.20250419","model":"A6/Pro300_2_SEG","serial":"...","wifiMac":"aa:bb:cc:dd:ee:ff"}`. The diffuser does not give these over Wi-Fi when asked, so they come from Bluetooth: the bridge reads them itself (see `bluetooth_info`), or a phone that has read them stores them here, and the bridge adopts them. In one real house (the Home Assistant machine about 10 feet from the diffuser, one floor below an attic) the machine's own Bluetooth saw the diffuser only intermittently and could not finish connecting, so do not count on the add-on's own read: the phone route is the dependable one. The same model, firmware and serial are put on the diffuser's Home Assistant device page. Fields the diffuser does not give are left out; the bridge ignores anything that is not plain short text. |
-| `aroma/<mac>/diag` | bridge publishes (retained) | a short summary for diagnosing another diffuser model: the bridge version, the kinds and lengths (never the contents) of the announcements the diffuser sent, and how the add-on's own Bluetooth read went, with the reason when it did not (`read ok`, `no diffuser advertising (saw N other Bluetooth devices)`, `found a diffuser, but not this one`, `found a diffuser but could not connect: ...`, `scan failed: ...`, `unavailable: ...`), for example `{"bluetooth":["read ok"],"bridge":"0.1.18","bus":[],"sys":[33,109]}`. |
+| `aroma/<mac>/bluetooth/signal` | bridge publishes (retained) | the Bluetooth signal summary as JSON (`bestDbm`, `lastDbm`, `quality`, `extraDbWanted`, see *Bluetooth signal strength* below). It feeds the read-only **Bluetooth signal** sensor (dBm) in the diffuser's Diagnostic section in Home Assistant; that sensor appears only after the add-on has heard the diffuser by Bluetooth at least once, and updates when the add-on scans. |
+| `aroma/<mac>/diag` | bridge publishes (retained) | a short summary for diagnosing another diffuser model: the bridge version, the kinds and lengths (never the contents) of the announcements the diffuser sent, how strongly the diffuser's Bluetooth was heard from the Home Assistant machine (`signal`: `bestDbm`, `lastDbm`, a `quality` word and `extraDbWanted`, see *Bluetooth signal strength* below), and how the add-on's own Bluetooth read went, with the reason when it did not (`read ok`, `no diffuser advertising (saw N other Bluetooth devices)`, `found a diffuser, but not this one`, `found a diffuser but could not connect: ...`, `scan failed: ...`, `unavailable: ...`), for example `{"bluetooth":["read ok"],"bridge":"0.1.21","bus":[],"signal":{"bestDbm":-77,"extraDbWanted":2,"lastDbm":-77,"quality":"fair"},"sys":[33,109]}`. |
 | `aroma/<mac>/info/refresh` | you publish | anything; the add-on tries the Bluetooth read **right now**, even if the details are already known. Use it after moving the Home Assistant machine or adding a better Bluetooth antenna, instead of waiting for the next scheduled try. |
 | `aroma/<mac>/status/watch` | you publish | the number of seconds (default 30, at most 300) to read the diffuser's status block once a second. Only on request, so the diffuser is not polled all day. The app sends it every 20 s while its Control screen is open. |
 | `aroma/<mac>/cycle` | bridge publishes (not retained) | during a watch, one a second: `{"phase":"spray","left":6}` or `{"phase":"rest","left":80}` (seconds left in that phase), or `{"phase":"idle"}` when the diffuser reports it is not running |
@@ -58,3 +59,20 @@ not investigated. Treat the bridge's broker password as sensitive accordingly.
 ## Security notes
 The device-facing port accepts any client that sends a CONNECT (the diffuser's own login is not checked, because only the vendor can verify it).
 Keep it on a trusted network and set `allowed_macs`.
+
+## Bluetooth signal strength
+
+Every time the add-on scans for the diffuser (see `bluetooth_info`), it records how strongly it heard it. You will find it in two places: as the **Bluetooth signal** sensor in the Diagnostic section of the diffuser's device page in Home Assistant (the value is `bestDbm`; the rest are its attributes), and in the retained `aroma/<mac>/diag` message, as `signal`:
+
+| Field | Meaning |
+| --- | --- |
+| `bestDbm` | the strongest reading since the add-on started |
+| `lastDbm` | the most recent reading (it jumps around by 5 to 10 dB from one scan to the next) |
+| `quality` | a word for `bestDbm`: strong (-60 or better), good (to -70), fair (to -80), weak (to -90), very weak (below -90) |
+| `extraDbWanted` | roughly how many dB stronger the signal should be to connect reliably (the aim is about -75 dBm); 0 if it already is |
+
+dBm is a negative number and closer to zero is stronger; every 3 dB is about a doubling or halving of power. **This is a rough guide, not a promise**: it came from one house, and walls, floors and the
+Bluetooth adapter's antenna all matter. In that house the Home Assistant machine's own Bluetooth heard the diffuser through a floor and attic ceiling too weakly to hold a connection, while a laptop in the
+same house heard it at -77 dBm and read it fine. A larger `extraDbWanted` means a better antenna or a booster might help; a diffuser that is simply not heard at all (`no diffuser advertising`) means it is
+out of range, or something else is holding its single Bluetooth connection.
+

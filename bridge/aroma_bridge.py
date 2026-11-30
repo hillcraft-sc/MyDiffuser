@@ -17,6 +17,7 @@ Configuration (environment variables, a JSON file at /data/options.json when run
 """
 import asyncio, json, os, re, socket, ssl, struct, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import aroma_ble
 import aroma_bus
 import paho.mqtt.client as mqtt
 
@@ -115,6 +116,17 @@ class Device:
                 except OSError: return
                 time.sleep(1.0)
         threading.Thread(target=run, daemon=True).start()
+    def note_signal(self, dbm):
+        """Record how strongly the diffuser's Bluetooth was heard from this machine (the best and the latest reading), with a plain rating and roughly how many
+        dB stronger it should be for a reliable connection. Published in the diag message, so someone can see whether a better antenna or a booster would help."""
+        best = max(dbm, (self.diag.get('signal') or {}).get('bestDbm', dbm))
+        summary = {"bestDbm": best, "lastDbm": dbm, "quality": aroma_ble.signal_quality(best), "extraDbWanted": aroma_ble.extra_db_wanted(best)}
+        if self.diag.get('signal') == summary: return
+        first = 'signal' not in self.diag
+        self.diag['signal'] = summary
+        if first: discovery(self)                                  # the Home Assistant sensor appears only once there is a reading to show
+        publish(f"aroma/{self.mac}/bluetooth/signal", json.dumps(summary, sort_keys=True))
+        publish(f"aroma/{self.mac}/diag", json.dumps({"bridge": BRIDGE_VERSION, **self.diag}, sort_keys=True))
     def note(self, kind, item, keep=12):
         """Record that the diffuser announced something (its kind and length, never its contents) and publish the summary, retained. Useful when
         trying another diffuser model: it shows which announcements arrive. The first few of each kind are kept."""
@@ -145,7 +157,7 @@ def phase_sensor_config(dev, base, device):
             "device_class": "enum", "options": list(PHASE_STATES), "icon": "mdi:spray",
             "availability": [{"topic": f"{base}/availability"}, {"topic": STATUS_TOPIC}], "availability_mode": "all", "device": device}
 
-BRIDGE_VERSION = "0.1.20"          # keep in step with config.yaml (a test checks it); shown in the diag message so you can tell which version is running
+BRIDGE_VERSION = "0.1.22"          # keep in step with config.yaml (a test checks it); shown in the diag message so you can tell which version is running
 INFO_KEYS = ("model", "firmware", "serial", "wifiMac")
 KNOWN_INFO = {}                    # per diffuser (12 hex digits): what we know about it, including what a phone shared before the diffuser connected
 BLE_RETRY_DELAYS = (30, 300, 900, 3600, 21600)   # seconds before each Bluetooth attempt: soon, then ever less often; the last gap then repeats for as long as the details are unknown
@@ -202,6 +214,14 @@ def ha_device(dev):
     if dev.info.get('serial'): device["serial_number"] = dev.info['serial']
     return device
 
+def signal_sensor_config(dev, base, device):
+    """A read-only diagnostic sensor: how strongly the Home Assistant machine hears the diffuser's Bluetooth (dBm), with the quality word and the dB still
+    wanted as attributes. It sits in the device page's Diagnostic section."""
+    return {"name": "Bluetooth signal", "unique_id": f"aroma_{dev.mac}_bt_signal", "state_topic": f"{base}/bluetooth/signal",
+            "value_template": "{{ value_json.bestDbm }}", "json_attributes_topic": f"{base}/bluetooth/signal",
+            "unit_of_measurement": "dBm", "device_class": "signal_strength", "state_class": "measurement", "entity_category": "diagnostic",
+            "icon": "mdi:bluetooth", "availability": [{"topic": f"{base}/availability"}, {"topic": STATUS_TOPIC}], "availability_mode": "all", "device": device}
+
 def discovery(dev):
     base = f"aroma/{dev.mac}"
     device = ha_device(dev)
@@ -212,6 +232,8 @@ def discovery(dev):
                "device": device, "icon": "mdi:air-filter" if name == 'diffuser' else "mdi:fan"}
         publish(f"{CFG['prefix']}/switch/aroma_{dev.mac}/{name}/config", json.dumps(cfg))
     publish(f"{CFG['prefix']}/sensor/aroma_{dev.mac}/phase/config", json.dumps(phase_sensor_config(dev, base, device)))
+    if dev.diag.get('signal'):                                  # only once the bridge has heard the diffuser by Bluetooth: no permanently empty sensor
+        publish(f"{CFG['prefix']}/sensor/aroma_{dev.mac}/bt_signal/config", json.dumps(signal_sensor_config(dev, base, device)))
 
 # Day numbering: everything the bridge publishes and accepts counts days from MONDAY (0 = Mon ... 6 = Sun), like the Bluetooth protocol
 # and the iPhone app. The diffuser's Wi-Fi side counts from SUNDAY (bit 0 = Sun ... bit 6 = Sat), so the bridge translates.
@@ -272,7 +294,8 @@ def ble_attempt(dev):
     try:
         try:
             import aroma_ble
-            found, reason = asyncio.run(aroma_ble.read_identity(want_mac=dev.mac, log=log))
+            found, reason, rssi = asyncio.run(aroma_ble.read_identity(want_mac=dev.mac, log=log))
+            if rssi is not None: dev.note_signal(rssi)
         except ImportError:
             dev.note('bluetooth', 'unavailable: the Bluetooth library is not installed')
             log("bluetooth: not available here; the iPhone app can share the diffuser's details instead")

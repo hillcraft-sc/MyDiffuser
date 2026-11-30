@@ -13,6 +13,23 @@ HEADER, TRAILER = b"\xa5\xaa\xac", b"\xc5\xcc\xca"
 READ, PARAM_MAC, PARAM_INFO = 0x52, 0x0c, 0x0d
 
 
+# Signal strength (RSSI, in dBm: closer to zero is stronger). Rough guide for a connection that has to stay up, not a promise:
+# about -60 or better is strong, down to -80 usually still connects, and below about -85 connections often time out.
+RELIABLE_DBM = -75
+
+def signal_quality(dbm):
+    """A plain word for a signal strength in dBm."""
+    if dbm >= -60: return "strong"
+    if dbm >= -70: return "good"
+    if dbm >= -80: return "fair"
+    if dbm >= -90: return "weak"
+    return "very weak"
+
+def extra_db_wanted(dbm):
+    """Roughly how many dB stronger the signal should be to connect reliably (0 if it already is)."""
+    return max(0, RELIABLE_DBM - int(dbm))
+
+
 def frame(cmd, param, data=b""):
     """A request: header, XOR checksum of the body, the body (command, parameter, data), trailer."""
     body = bytes([cmd, param]) + bytes(data)
@@ -62,14 +79,17 @@ def decode_identity(param, data):
 async def read_identity(want_mac=None, scan_seconds=15, log=print, max_candidates=3):
     """Find diffusers by their Bluetooth name, connect to each in turn, read the Wi-Fi address and then the identity. If `want_mac` (12 hex digits) is given,
     only the diffuser whose Wi-Fi address matches is read (there may be more than one nearby).
-    Returns (info, reason): the details and "read ok", or None and a short reason saying why not (no secrets in it). Raises ImportError without bleak."""
+    Returns (info, reason, rssi): the details and "read ok", or None and a short reason saying why not (no secrets in it); and the strongest signal (dBm) heard
+    from a diffuser during the scan, or None if none was heard. Raises ImportError without bleak."""
     from bleak import BleakClient, BleakScanner                                     # imported here so the bridge runs without bleak
     try: seen = await BleakScanner.discover(timeout=scan_seconds, return_adv=True)
-    except Exception as e: log(f"bluetooth: scan failed ({type(e).__name__})"); return None, f"scan failed: {type(e).__name__}"
-    candidates = [d for d, adv in seen.values() if (adv.local_name or d.name or "").startswith("diffuser.")]
+    except Exception as e: log(f"bluetooth: scan failed ({type(e).__name__})"); return None, f"scan failed: {type(e).__name__}", None
+    heard = [(d, adv) for d, adv in seen.values() if (adv.local_name or d.name or "").startswith("diffuser.")]
+    candidates = [d for d, _ in heard]
+    rssi = max((adv.rssi for _, adv in heard if adv.rssi is not None), default=None)
     if not candidates:
         log("bluetooth: no diffuser found nearby")
-        return None, f"no diffuser advertising (saw {len(seen)} other Bluetooth devices)"
+        return None, f"no diffuser advertising (saw {len(seen)} other Bluetooth devices)", None
     reason = "no diffuser answered"
     for device in candidates[:max_candidates]:
         try:
@@ -88,8 +108,8 @@ async def read_identity(want_mac=None, scan_seconds=15, log=print, max_candidate
                     await asyncio.sleep(0.3)
                 if want_mac and info.get("wifiMac", "").replace(":", "") != want_mac.lower():
                     log("bluetooth: a diffuser nearby is not this one; trying the next"); reason = "found a diffuser, but not this one"; continue
-                return (info, "read ok") if info else (None, "connected but it sent nothing readable")
+                return ((info, "read ok", rssi) if info else (None, "connected but it sent nothing readable", rssi))
         except Exception as e:
             log(f"bluetooth: could not read from a diffuser ({type(e).__name__})")
             reason = f"found a diffuser but could not connect: {type(e).__name__}"
-    return None, reason
+    return None, reason, rssi
