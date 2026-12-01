@@ -16,7 +16,9 @@ blueprint:
 
 
     Home Assistant, the MQTT broker and the Aroma-Link bridge must all be running for this to protect anything. If one of them is
-    down the diffuser carries on with its own schedule.
+    down the diffuser carries on with its own schedule. When the diffuser shows as unavailable while the HVAC is stopped, the
+    interlock cannot switch it off, so it sends you a notification (needs the Home Assistant app on your phone, or leave the
+    notification action empty to turn this off).
   domain: automation
   input:
     diffuser:
@@ -67,6 +69,16 @@ blueprint:
         entity:
           domain: input_boolean
 
+    notify_service:
+      name: Notification action (optional)
+      description: >
+        Used when the diffuser is unavailable while the HVAC is stopped, which means this automation cannot switch it off. For example
+        notify.mobile_app_your_iphone (Developer tools > Actions, search "notify.mobile_app"). Leave it as notify.notify to use your
+        default notification target, or empty for no notification.
+      default: notify.notify
+      selector:
+        text:
+
 mode: restart
 
 variables:
@@ -75,6 +87,7 @@ variables:
   paused_flag: !input paused_flag
   off_delay: !input off_delay
   on_delay: !input on_delay
+  notify_service: !input notify_service
   active_actions: ['heating', 'cooling', 'fan', 'drying', 'defrosting', 'preheating']
 
 trigger:
@@ -94,6 +107,10 @@ trigger:
   - platform: state
     entity_id: !input diffuser
     from: unavailable
+  # The diffuser dropped out: after the delay below, say so if the HVAC is stopped (nothing can be switched off while it is unavailable).
+  - platform: state
+    entity_id: !input diffuser
+    to: unavailable
 
 action:
   - variables:
@@ -112,6 +129,17 @@ action:
         sequence:
           - delay:
               minutes: "{{ off_delay }}"
+          - if:
+              - condition: template
+                value_template: >
+                  {{ notify_service | length > 0 and is_state(diffuser, 'unavailable')
+                     and states(hvac) not in ['unknown', 'unavailable']
+                     and not (state_attr(hvac, 'hvac_action') in active_actions if hvac.startswith('climate.') else is_state(hvac, 'on')) }}
+            then:
+              - action: "{{ notify_service }}"
+                data:
+                  title: "Diffuser not guarded"
+                  message: "The HVAC is not running but the diffuser shows unavailable in Home Assistant, so the interlock cannot switch it off. Check the bridge."
           - condition: template
             value_template: >
               {{ states(hvac) not in ['unknown', 'unavailable']
