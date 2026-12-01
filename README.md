@@ -29,7 +29,7 @@ diffuser onto Wi-Fi at all, and depend on the vendor's cloud. This project talks
 | [`SETUP.md`](SETUP.md) | **Start here.** Step-by-step setup for your own diffuser. |
 | [`bridge/`](bridge/DOCS.md) | The Home Assistant add-on. It pretends to be the vendor's server, so the diffuser connects to your Home Assistant instead. |
 | [`ios/`](ios/README.md) | The iPhone app (SwiftUI), with unit and UI tests. |
-| [`blueprints/`](blueprints/automation/aroma_link/diffuser_offline.yaml) | The offline-alert automation for Home Assistant. |
+| [`blueprints/`](blueprints/automation/aroma_link/) | Home Assistant automations: an offline alert, and an HVAC interlock that keeps the diffuser off while the HVAC is off. |
 | [`PROTOCOL.md`](PROTOCOL.md) | What was decoded about the Bluetooth and Wi-Fi/MQTT protocols, and what is still unknown. |
 | [`tools/`](tools/README.md) | Helper programs used to set the diffuser up (any computer with Bluetooth, or a Mac) and to investigate it. |
 

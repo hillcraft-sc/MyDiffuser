@@ -1,0 +1,151 @@
+blueprint:
+  name: MyDiffuser HVAC interlock
+  description: >
+    Turns your Aroma-Link diffuser off when your HVAC stops running, and back on when it runs again. Use it when the diffuser is
+    plumbed into the ducts: oil sprayed into a stopped system settles in the air handler instead of being carried away.
+
+
+    "Running" means the HVAC is actively heating, cooling or moving air. Choose either a thermostat (a climate entity, which counts as
+    running while its action is heating, cooling, fan or drying) or any on/off entity that follows the blower (a binary sensor, switch
+    or fan). A power sensor on the air handler can be turned into a binary sensor with a threshold helper.
+
+
+    The diffuser is switched back on only if this automation switched it off, when you give it a helper to remember that (an
+    on/off helper: Settings > Devices & services > Helpers > Create helper > Toggle). Without the helper, the diffuser is switched on
+    every time the HVAC starts, even if you had turned it off yourself.
+
+
+    Home Assistant, the MQTT broker and the Aroma-Link bridge must all be running for this to protect anything. If one of them is
+    down the diffuser carries on with its own schedule.
+  domain: automation
+  input:
+    diffuser:
+      name: Diffuser
+      description: The "Diffuser" switch that the Aroma-Link bridge created.
+      selector:
+        entity:
+          domain: switch
+    hvac:
+      name: HVAC
+      description: >
+        A thermostat (climate), or an on/off entity that is on while the HVAC blower runs.
+      selector:
+        entity:
+          domain:
+            - climate
+            - binary_sensor
+            - switch
+            - fan
+    off_delay:
+      name: Minutes stopped before turning the diffuser off
+      description: >
+        How long the HVAC must stay stopped. A short delay ignores the normal pauses between heating or cooling cycles. Use 0 to react at once.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: minutes
+          mode: box
+    on_delay:
+      name: Minutes running before turning the diffuser back on
+      description: How long the HVAC must have been running. 0 reacts at once.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: minutes
+          mode: box
+    paused_flag:
+      name: Remember that the diffuser was paused (optional)
+      description: >
+        An on/off helper (input_boolean) that this automation uses to remember it switched the diffuser off. Strongly recommended.
+        Leave empty to switch the diffuser on every time the HVAC starts.
+      default: ""
+      selector:
+        entity:
+          domain: input_boolean
+
+mode: restart
+
+variables:
+  diffuser: !input diffuser
+  hvac: !input hvac
+  paused_flag: !input paused_flag
+  off_delay: !input off_delay
+  on_delay: !input on_delay
+  active_actions: ['heating', 'cooling', 'fan', 'drying', 'defrosting', 'preheating']
+
+trigger:
+  # A thermostat: only a change of what it is doing counts, not its temperature readings (those would keep restarting the delay).
+  - platform: state
+    entity_id: !input hvac
+    attribute: hvac_action
+  # Anything else, or a thermostat switched off: a change of state.
+  - platform: state
+    entity_id: !input hvac
+    to:
+      - "on"
+      - "off"
+  # Catch up after a restart, or after the bridge or the diffuser came back.
+  - platform: homeassistant
+    event: start
+  - platform: state
+    entity_id: !input diffuser
+    from: unavailable
+
+action:
+  - variables:
+      known: >
+        {{ states(hvac) not in ['unknown', 'unavailable']
+           and (not hvac.startswith('climate.') or state_attr(hvac, 'hvac_action') is not none or is_state(hvac, 'off')) }}
+      running: >
+        {{ state_attr(hvac, 'hvac_action') in active_actions if hvac.startswith('climate.') else is_state(hvac, 'on') }}
+  - condition: template
+    value_template: "{{ known }}"
+  - choose:
+      # HVAC stopped: after the delay, if it is still stopped and the diffuser is on, switch it off and remember why.
+      - conditions:
+          - condition: template
+            value_template: "{{ not running }}"
+        sequence:
+          - delay:
+              minutes: "{{ off_delay }}"
+          - condition: template
+            value_template: >
+              {{ states(hvac) not in ['unknown', 'unavailable']
+                 and not (state_attr(hvac, 'hvac_action') in active_actions if hvac.startswith('climate.') else is_state(hvac, 'on'))
+                 and is_state(diffuser, 'on') }}
+          - if:
+              - condition: template
+                value_template: "{{ paused_flag | length > 0 }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: "{{ paused_flag }}"
+          - action: switch.turn_off
+            target:
+              entity_id: "{{ diffuser }}"
+      # HVAC running: after the delay, if it still is, switch the diffuser on, but only if we were the ones who switched it off.
+      - conditions:
+          - condition: template
+            value_template: "{{ running }}"
+        sequence:
+          - delay:
+              minutes: "{{ on_delay }}"
+          - condition: template
+            value_template: >
+              {{ (state_attr(hvac, 'hvac_action') in active_actions if hvac.startswith('climate.') else is_state(hvac, 'on'))
+                 and is_state(diffuser, 'off')
+                 and (paused_flag | length == 0 or is_state(paused_flag, 'on')) }}
+          - action: switch.turn_on
+            target:
+              entity_id: "{{ diffuser }}"
+          - if:
+              - condition: template
+                value_template: "{{ paused_flag | length > 0 }}"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: "{{ paused_flag }}"

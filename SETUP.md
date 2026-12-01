@@ -170,6 +170,19 @@ A blueprint in this repo turns that into a phone notification through the Home A
 
 You get one notification when it has been offline that long, and, if you leave the option on, one when it is back.
 
+### Also optional: keep the diffuser off while the HVAC is off
+
+If the diffuser feeds your HVAC ducts, it should only spray while air is moving. A second blueprint,
+`blueprints/automation/aroma_link/diffuser_hvac_interlock.yaml` (import it the same way as above), switches the Diffuser switch off when your HVAC has
+stopped and back on when it runs again.
+
+1. Optional but recommended: create a **Toggle** helper (Settings > Devices & services > Helpers) to let the automation remember that it was the one that
+   switched the diffuser off. Without it, the diffuser is switched on every time the HVAC starts, even if you had turned it off yourself.
+2. **Create automation** from the blueprint, and choose the Diffuser switch, your thermostat (it counts as running while its action is heating, cooling or
+   fan) or any on/off entity that follows the blower, the helper, and the delays (default: off after 5 minutes stopped, on at once).
+
+It only works while Home Assistant, your broker and the bridge are up; otherwise the diffuser keeps to its own schedule.
+
 ## Step 5 (optional): encrypt the connection between the app and your broker
 
 By default the app talks to your broker over plain MQTT, so the broker password and your commands cross your Wi-Fi unencrypted. This turns on TLS for
