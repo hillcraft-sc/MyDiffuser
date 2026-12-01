@@ -352,6 +352,10 @@ def handle_device(sock, addr):
                 mac = cid[-12:].lower()
                 if CFG['allowed'] and mac not in CFG['allowed']: log(f"{addr[0]} refused (MAC {mac} not allowed)"); break
                 dev = Device(sock, cid); sock.sendall(b'\x20\x02\x00\x00'); log(f"{addr[0]} device {mac} connected")
+                old = DEVICES.get(dev.mac)
+                if old and old is not dev:                          # the diffuser came back on a new connection: drop the stale one now, so it cannot linger
+                    try: old.sock.close()
+                    except OSError: pass
             elif t == 8 and dev:
                 pid = body[:2]; off = 2; granted = b''
                 while off < len(body):
@@ -384,8 +388,10 @@ def handle_device(sock, addr):
     except Exception as e:
         log(f"{addr[0]} connection ended ({type(e).__name__})")
     if dev:
-        if DEVICES.get(dev.mac) is dev: del DEVICES[dev.mac]
-        publish(f"aroma/{dev.mac}/availability", "offline"); log(f"device {dev.mac} offline")
+        if DEVICES.get(dev.mac) is dev:                             # only the current connection may mark the diffuser offline; a stale one dying must not
+            del DEVICES[dev.mac]
+            publish(f"aroma/{dev.mac}/availability", "offline"); log(f"device {dev.mac} offline")
+        else: log(f"device {dev.mac}: an old connection ended; the diffuser is on a newer one")
     try: sock.close()
     except Exception: pass
 
@@ -449,6 +455,10 @@ def poller():
     while True:
         time.sleep(POLL_SECONDS)
         ticks += 1
+        if ticks % max(1, int(60 / POLL_SECONDS)) == 0:             # heartbeat: a retained 'offline' that is wrong (broker restart, stale connection) corrects itself within a minute
+            publish(STATUS_TOPIC, "online")
+            for d in list(DEVICES.values()):
+                if not d.silent: publish(f"aroma/{d.mac}/availability", "online")
         if ticks % max(1, int(600 / POLL_SECONDS)) == 0:
             for d in list(DEVICES.values()): d.read_schedule()
         for d in list(DEVICES.values()):
@@ -472,12 +482,17 @@ def main():
         CLIENT.tls_set(ca_certs=CFG['ca_file'] or None, tls_version=ssl.PROTOCOL_TLS_CLIENT)   # explicit: older paho defaults name a constant newer Pythons removed
     CLIENT.username_pw_set(CFG['user'], CFG['password']); CLIENT.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
     CLIENT.on_connect, CLIENT.on_message = on_connect, on_message
+    CLIENT.on_disconnect = lambda c, u, f, rc, props=None: log(f"HA broker disconnected (rc={rc}); reconnecting")
     CLIENT.connect(CFG['host'], CFG['port'], 60); CLIENT.loop_start()
     threading.Thread(target=poller, daemon=True).start()
     srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(('0.0.0.0', CFG['device_port'])); srv.listen(8)
     log(f"bridge listening for diffusers on :{CFG['device_port']} -> broker {CFG['host']}:{CFG['port']}")
     while True:
-        s, a = srv.accept(); threading.Thread(target=handle_device, args=(s, a), daemon=True).start()
+        s, a = srv.accept()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)    # find half-open connections (diffuser gone without a goodbye) instead of waiting forever
+        for opt, val in (('TCP_KEEPIDLE', 60), ('TCP_KEEPINTVL', 20), ('TCP_KEEPCNT', 4)):
+            if hasattr(socket, opt): s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
+        threading.Thread(target=handle_device, args=(s, a), daemon=True).start()
 
 if __name__ == '__main__':
     main()
